@@ -15,6 +15,7 @@ const Sim = (() => {
     { key: 'grill', name: 'Grill', cost: 100, up: 100, rng: 2100, dmg: 16, cd: 8, gnd: 1, air: 0, splash: 750, from: 4, tip: 'Burns groups up close.' },
     { key: 'jump', name: 'Jump starter', cost: 120, up: 120, rng: 3000, dmg: 95, cd: 32, gnd: 1, air: 1, from: 7, tip: 'Lightning that leaps to four targets.' },
     { key: 'glow', name: 'Glow barrel', cost: 150, up: 150, rng: 1900, dmg: 26, cd: 15, gnd: 1, air: 0, from: 10, tip: 'Hurts everything walking near it, all at once.' },
+    { key: 'laser', name: 'Laser cannon', cost: 400, up: 400, rng: 3200, dmg: 1500, cd: 120, gnd: 0, air: 1, from: 50, tip: 'One slow, huge beam across the whole street. It goes through every flyer on its way.' },
   ];
   // v thousandths of a square per tick, pay to each player, pts to the team score
   const FOES = [
@@ -32,6 +33,17 @@ const Sim = (() => {
   const G = 5, F = 7, B = 8, M = 9;
   const EARLY = [[], [[0, 1]], [[1, 1]], [[2, 1]], [[3, 1]], [[2, 1]], [[4, 1]], [[G, 1]], [[2, 2]], [[4, 1]], [[6, 2]],
     [[0, 1], [1, 2]], [[2, 3]], [[3, 1]], [[F, 1]], [[3, 2]], [[4, 2], [0, 2]], [[6, 4]], [[B, 3]]];
+  // mutations: from round 101 a new one arrives every 25 rounds. One is active at a time, two from round 201, three from 301; the oldest leaves
+  const MUTS = [
+    { key: 'flock', name: 'Split flock', tip: 'Pigeons fly in two lines, one on each side. Cover both.' },
+    { key: 'shield', name: 'Bodyguards', tip: 'The Mayor has a shield that stops a number of hits, however strong. Fast gadgets like Poppers break it.' },
+    { key: 'rubber', name: 'Rubber boots', tip: 'Jump starters do half damage.' },
+    { key: 'wet', name: 'Wet coats', tip: 'Grills and Glow barrels do half damage.' },
+    { key: 'sprint', name: 'Energy drinks', tip: 'Walking zombies are 25% faster, with a little less health.' },
+    { key: 'regrow', name: 'Regrowth', tip: 'Walking zombies heal over time, except while they burn. Grills stop it.' },
+    { key: 'split', name: 'Leftovers', tip: 'Chonks and Parcels leave two Shufflers behind. Area damage helps.' },
+    { key: 'horde', name: 'Block party', tip: 'A third more zombies, each a little weaker.' },
+  ];
   const HELP = { 7: 2, 14: 4, 18: 3 }; // round: tower you are topped up to afford
 
   const noise = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 77, 0xc2b2ae35); h ^= h >>> 15; h = Math.imul(h, 0x27d4eb2f); return (h ^ (h >>> 13)) >>> 0; };
@@ -46,14 +58,22 @@ const Sim = (() => {
     if (n % 9 === 0 || (n > 30 && n % 9 === 5)) return [[B, Math.ceil(c * 0.7)]];
     return a === b ? [[a, c]] : [[a, half], [b, c - half]];
   }
-  function hpMul(n) { let m = 1 + 0.03 * n + 0.0042 * n * n; for (let i = 30; i < n; i++) m *= i < 60 ? 1.022 : 1.03; return m; }
+  function hpMul(n) { let m = 1 + 0.03 * n + 0.0042 * n * n; for (let i = 30; i < n; i++) m *= i < 60 ? 1.022 : i < 200 ? 1.03 : 1.01; return m; }
+  function muts(seed, n) { // indexes into MUTS that are active in round n
+    if (n < 101) return [];
+    const o = MUTS.map((_, i) => i); for (let i = o.length - 1; i > 0; i--) { const j = noise(seed, 9000 + i) % (i + 1); [o[i], o[j]] = [o[j], o[i]]; }
+    const e = Math.floor((n - 101) / 25), L = []; for (let i = 0; i < Math.min(3, Math.floor((n - 1) / 100)) && i <= e; i++) L.push(o[(e - i) % o.length]); return L;
+  }
+  const SHIELD = 1200;
   const payOf = (k, n) => FOES[k].pay + (n > 16 ? Math.floor((n - 6) / 12) : 0) + (n > 60 ? Math.floor((n - 60) * (n - 60) / 250) : 0);
   const bonus = n => 1 + Math.floor(n / 4); // for clearing a round, to each player
   const upCost = (k, l) => TOWERS[k].up * (1 << (l - 1));
-  // runes. Bargain: each level takes 10% off everything that player builds or upgrades, for good. Fury: half again more damage for five rounds, for the whole street
-  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, trophy: 20 };
+  // runes. Bargain: each level takes 10% off everything that player builds or upgrades, for good.
+  // Fury: more damage for five rounds, for the whole street: +50% the first time, 10 points more with every use
+  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, furyMore: 10, trophy: 20 };
   const bargainCost = l => { let c = RUNE.bargain; for (let i = 0; i < l; i++) c *= RUNE.bargainUp; return Math.round(c / 5) * 5; };
   const furyCost = u => RUNE.fury * 2 ** Math.min(u, 40);
+  const furyPct = u => RUNE.furyPct + RUNE.furyMore * Math.max(0, u - 1); // the bonus of use number u
   const off = (c, l) => { let m = c; for (let i = 0; i < l; i++) m *= 0.9; return Math.max(1, Math.round(m - 1e-6)); };
   const power = l => 1 << (l - 1);
   const range = (k, l) => TOWERS[k].rng + 100 * (l - 1);
@@ -67,8 +87,9 @@ const Sim = (() => {
     fresh() { // rebuild what follows from the state
       this.grid = new Int32Array(COLS * ROWS);
       for (const w of this.s.tw) this.grid[w.r * COLS + w.c] = w.i;
-      this.dist = this.flow(-1);
+      this.dist = this.flow(-1); this.mut();
     }
+    mut() { this.mu = {}; for (const i of muts(this.s.seed, this.s.n)) this.mu[MUTS[i].key] = 1; }
     flow(block) { // walking distance to the exit; diagonals only where both sides are open
       const d = new Int32Array(COLS * ROWS).fill(1e9), g = this.grid, open = i => !g[i] && i !== block;
       if (!open(EXIT)) return d;
@@ -105,7 +126,7 @@ const Sim = (() => {
     bargain(p) { return bargainCost(this.s.rb[p] || 0); }
     fury() { return furyCost(this.s.fu); }
     furyLeft() { const s = this.s; return Math.max(0, s.ft - s.n + (s.ph === 1 ? 1 : 0)); } // rounds, the running one included
-    boost() { return (100 + RUNE.trophy * this.s.tr) * (this.furyLeft() ? 100 + RUNE.furyPct : 100) / 100; } // damage in percent
+    boost() { return (100 + RUNE.trophy * this.s.tr) * (this.furyLeft() ? 100 + furyPct(this.s.fu) : 100) / 100; } // damage in percent
 
     // commands: b build, u upgrade, s sell, g give, d bargain rune, f fury rune, w start now, x a player left for good
     apply(cmd) {
@@ -132,8 +153,8 @@ const Sim = (() => {
       return false;
     }
     begin() {
-      const s = this.s; s.n++; s.ph = 1;
-      const gap = s.n < 19 ? 40 : Math.max(9, 26 - Math.floor(s.n / 4)), L = wave(s.seed, s.n).map(x => x.slice());
+      const s = this.s; s.n++; s.ph = 1; this.mut();
+      const gap = s.n < 19 ? 40 : Math.max(9, 26 - Math.floor(s.n / 4)), L = wave(s.seed, s.n).map(x => [x[0], this.mu.horde && x[0] !== M ? Math.ceil(x[1] * 1.33) : x[1]]);
       let at = 0, left = L.reduce((a, x) => a + x[1], 0), j = 0;
       while (left) { const x = L[j++ % L.length]; if (x[1] > 0) { x[1]--; left--; s.q.push([at, x[0]]); at += gap; } }
       const h = HELP[s.n];
@@ -141,15 +162,16 @@ const Sim = (() => {
       this.ev.push(['round', s.n]);
     }
     hit(e, d) {
-      if (e.h <= 0) return; e.h -= Math.round(d * (100 + e.lit) * this.mul / 10000);
-      if (e.h <= 0) { const s = this.s, m = payOf(e.k, s.n); if (e.k === M) { s.tr++; this.ev.push(['trophy', s.tr]); } s.score += FOES[e.k].pts + (s.n > 16 ? s.n : 0); for (let p = 0; p < s.np; p++) s.cash[p] += m; this.ev.push(['die', e.x, e.y, e.k, m]); }
+      if (e.h <= 0) return; if (e.sh > 0) { e.sh--; return; } e.h -= Math.round(d * (100 + e.lit) * this.mul / 10000);
+      if (e.h <= 0) { const s = this.s, m = payOf(e.k, s.n); if (e.k === M) { s.tr++; this.ev.push(['trophy', s.tr]); }
+        if (this.mu.split && (e.k === 1 || e.k === 2)) this.born.push(e); s.score += FOES[e.k].pts + (s.n > 16 ? s.n : 0); for (let p = 0; p < s.np; p++) s.cash[p] += m; this.ev.push(['die', e.x, e.y, e.k, m]); }
     }
     step() {
-      const s = this.s; if (s.over) return; s.t++; this.mul = this.boost();
+      const s = this.s; if (s.over) return; s.t++; this.mul = this.boost(); this.born = [];
       if (s.ph !== 1) { if (--s.tm <= 0) this.begin(); }
       else { for (const q of s.q) q[0]--; while (s.q.length && s.q[0][0] < 0) {
-        const k = s.q.shift()[1], h = Math.round(FOES[k].hp * hpMul(s.n) * (s.np > 1 ? COOP_HP : 1));
-        s.en.push({ i: s.id++, k, x: -1000, y: GATE * 1000, c: 0, r: GATE, h, H: h, sl: 0, sf: 0, bn: 0, bd: 0, lit: 0 }); } }
+        const k = s.q.shift()[1], h = Math.round(FOES[k].hp * hpMul(s.n) * (s.np > 1 ? COOP_HP : 1) * (this.mu.horde ? 0.85 : 1) * (this.mu.sprint && !FOES[k].air ? 0.9 : 1));
+        s.en.push({ i: s.id++, k, x: -1000, y: (this.mu.flock && FOES[k].air ? (s.id % 2 ? GATE - 2 : GATE + 2) : GATE) * 1000, c: 0, r: GATE, h, H: h, sh: this.mu.shield && k === M ? SHIELD * s.np : 0, sl: 0, sf: 0, bn: 0, bd: 0, lit: 0 }); } }
       // light and frost
       const lamps = s.tw.filter(w => w.k === 2 && !w.fz);
       for (const e of s.en) { e.lit = 0; for (const w of lamps) { const q = range(2, w.l), dx = e.x - w.c * 1000, dy = e.y - w.r * 1000; if (dx * dx + dy * dy <= q * q) e.lit = Math.max(e.lit, 5 + 10 * w.l); } }
@@ -157,7 +179,7 @@ const Sim = (() => {
       for (const e of s.en) if (e.k === F) for (const w of s.tw) if (Math.abs(e.x - w.c * 1000) <= 1300 && Math.abs(e.y - w.r * 1000) <= 1300) w.fz = 30;
       // walk
       for (const e of s.en) {
-        const f = FOES[e.k]; let v = f.v; if (e.sl) { e.sl--; v = v * (100 - e.sf) / 100; }
+        const f = FOES[e.k]; let v = f.v; if (this.mu.sprint && !f.air && e.k !== M) v *= 1.25; if (this.mu.regrow && !f.air && !e.bn && s.t % 30 === 0 && e.h > 0) e.h = Math.min(e.H, e.h + Math.ceil(e.H * 0.006)); if (e.sl) { e.sl--; v = v * (100 - e.sf) / 100; }
         if (e.bn) { e.bn--; if (e.bn % 6 === 0) this.hit(e, e.bd); if (e.h <= 0) continue; }
         if (f.air) { e.x = Math.round(e.x + v); if (e.x >= COLS * 1000) e.out = 1; continue; }
         while (v > 0.5) {
@@ -186,7 +208,7 @@ const Sim = (() => {
       for (const e of s.en) e.go = FOES[e.k].air ? (COLS * 1000 - e.x) / 100 : (e.c >= COLS || e.c < 0 ? 0 : this.dist[e.r * COLS + e.c]) + (Math.abs(e.x - e.c * 1000) + Math.abs(e.y - e.r * 1000)) / 100;
       for (const w of s.tw) {
         if (w.cd > 0) w.cd--; if (w.cd > 0 || w.fz || w.k === 2) continue;
-        const T = TOWERS[w.k], q = range(w.k, w.l), wx = w.c * 1000, wy = w.r * 1000, D = T.dmg * power(w.l);
+        const T = TOWERS[w.k], q = range(w.k, w.l), wx = w.c * 1000, wy = w.r * 1000, D = Math.round(T.dmg * power(w.l) * ((this.mu.rubber && w.k === 6) || (this.mu.wet && (w.k === 5 || w.k === 7)) ? 0.5 : 1));
         const can = [];
         for (const e of s.en) if (e.h > 0 && (FOES[e.k].air ? T.air : T.gnd) && this.seen(e) && near(e, wx, wy, q)) can.push(e);
         if (!can.length) continue;
@@ -201,24 +223,30 @@ const Sim = (() => {
         else if (w.k === 6) { const L = [w.i, e.x, e.y]; let from = e; const done = [e]; this.hit(e, D);
           for (let j = 0; j < 3; j++) { const o = s.en.find(o => o.h > 0 && !done.includes(o) && this.seen(o) && near(o, from.x, from.y, 1800)); if (!o) break; done.push(o); L.push(o.x, o.y); this.hit(o, Math.round(D * 0.7)); from = o; }
           this.ev.push(['zap', ...L]); }
+        else if (w.k === 8) { // from the cannon, through the target, to the edge of the street
+          const dx = e.x - wx, dy = e.y - wy, m = Math.sqrt(dx * dx + dy * dy) || 1;
+          for (const o of s.en) if (o.h > 0 && FOES[o.k].air) { const ax = o.x - wx, ay = o.y - wy; if ((ax * dx + ay * dy) / m > -400 && Math.abs(ax * dy - ay * dx) / m <= 450) this.hit(o, D); }
+          this.ev.push(['beam', w.i, e.x, e.y]);
+        }
         else if (w.k === 7) { this.ev.push(['glow', w.i]); for (const o of can) this.hit(o, D); }
       }
       s.en = s.en.filter(e => e.h > 0);
+      for (const e of this.born) for (let j = 0; j < 2; j++) { const h = Math.max(1, Math.round(e.H * 0.3)); s.en.push({ i: s.id++, k: 0, x: e.x, y: e.y, c: e.c, r: e.r, h, H: h, sh: 0, sl: j ? 24 : 0, sf: j ? 40 : 0, bn: 0, bd: 0, lit: 0 }); }
       if (s.lives <= 0) { s.lives = 0; s.over = 1; this.ev.push(['over']); return; }
       if (s.ph === 1 && !s.q.length && !s.en.length) { s.ph = 2; s.tm = 2 * TPS; s.pr = []; const m = bonus(s.n); for (let p = 0; p < s.np; p++) s.cash[p] += m; this.ev.push(['clear', s.n, m]); }
     }
     seen(e) { return e.k !== G || e.lit > 0; }
 
-    pack() { const s = this.s; return JSON.stringify([4, s.np, s.seed, s.t, s.n, s.ph, s.tm, s.lives, s.score, s.cash, s.id, s.over,
-      s.tw.map(w => [w.i, w.c, w.r, w.k, w.l, w.o, w.cd, w.fz, w.sp]), s.en.map(e => [e.i, e.k, e.x, e.y, e.c, e.r, e.h, e.H, e.sl, e.sf, e.bn, e.bd, e.lit]), s.pr, s.q, s.rb, s.fu, s.ft, s.tr]); }
+    pack() { const s = this.s; return JSON.stringify([5, s.np, s.seed, s.t, s.n, s.ph, s.tm, s.lives, s.score, s.cash, s.id, s.over,
+      s.tw.map(w => [w.i, w.c, w.r, w.k, w.l, w.o, w.cd, w.fz, w.sp]), s.en.map(e => [e.i, e.k, e.x, e.y, e.c, e.r, e.h, e.H, e.sl, e.sf, e.bn, e.bd, e.lit, e.sh]), s.pr, s.q, s.rb, s.fu, s.ft, s.tr]); }
     static unpack(text) {
-      const a = JSON.parse(text); if (a[0] !== 3 && a[0] !== 4) throw new Error('old save'); const g = new Game(a[1], a[2]);
+      const a = JSON.parse(text); if (a[0] < 3 || a[0] > 5) throw new Error('old save'); const g = new Game(a[1], a[2]);
       const [, np, seed, t, n, ph, tm, lives, score, cash, id, over, tw, en, pr, q] = a;
       // saves from before the runes: no runes yet, and a trophy for every Mayor already met
-      const [rb, fu, ft, tr] = a[0] === 4 ? a.slice(16) : [Array(np).fill(0), 0, 0, Math.floor((ph === 1 ? n - 1 : n) / 25)];
+      const [rb, fu, ft, tr] = a[0] >= 4 ? a.slice(16) : [Array(np).fill(0), 0, 0, Math.floor((ph === 1 ? n - 1 : n) / 25)];
       g.s = { np, seed, t, n, ph, tm, lives, score, cash, id, over, pr, q, rb, fu, ft, tr,
         tw: tw.map(([i, c, r, k, l, o, cd, fz, sp]) => ({ i, c, r, k, l, o, cd, fz, sp })),
-        en: en.map(([i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit]) => ({ i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit })) };
+        en: en.map(([i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit, sh = 0]) => ({ i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit, sh })) };
       g.fresh(); return g;
     }
     hash() { const p = this.pack(); let h = 7; for (let i = 0; i < p.length; i++) h = Math.imul(h, 31) + p.charCodeAt(i) | 0; return h; }
@@ -227,6 +255,6 @@ const Sim = (() => {
   const until = (seed, n, k, far) => { for (let i = 1; i <= far; i++) if (wave(seed, n + i).some(x => x[0] === k)) return i; return 0; };
   const DC = [1, 0, 0, -1, 1, 1, -1, -1], DR = [0, -1, 1, 0, -1, 1, -1, 1];
   const near = (e, x, y, q) => { const dx = e.x - x, dy = e.y - y; return dx * dx + dy * dy <= q * q; };
-  return { Game, TOWERS, FOES, COLS, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE };
+  return { Game, TOWERS, FOES, COLS, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE, MUTS, muts, furyPct };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
