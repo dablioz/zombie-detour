@@ -13,7 +13,7 @@ const Sim = (() => {
     { key: 'lamp', name: 'Floodlight', cost: 15, up: 10, rng: 3500, dmg: 0, cd: 30, gnd: 0, air: 0, from: 0, tip: 'Reveals ghosts. Anything in its light takes extra damage.' },
     { key: 'rack', name: 'Bottle rack', cost: 30, up: 30, rng: 3600, dmg: 34, cd: 24, gnd: 0, air: 1, from: 2, tip: 'Four rockets at once, for flyers only.' },
     { key: 'mortar', name: 'Mailbox mortar', cost: 40, up: 40, rng: 3600, dmg: 46, cd: 60, gnd: 1, air: 0, splash: 900, from: 2, tip: 'Long range and a blast. Beats frost zombies.' },
-    { key: 'grill', name: 'Grill', cost: 100, up: 100, rng: 2100, dmg: 16, cd: 8, gnd: 1, air: 0, splash: 750, from: 4, tip: 'Burns groups up close.' },
+    { key: 'grill', name: 'Grill', cost: 100, up: 100, rng: 2100, dmg: 16, cd: 8, gnd: 1, air: 0, splash: 750, from: 4, tip: 'Burns groups up close. Frost only slows it down.' },
     { key: 'jump', name: 'Jump starter', cost: 120, up: 120, rng: 3000, dmg: 95, cd: 32, gnd: 1, air: 1, from: 7, tip: 'Lightning that leaps to four targets.' },
     { key: 'glow', name: 'Glow barrel', cost: 150, up: 150, rng: 1900, dmg: 26, cd: 15, gnd: 1, air: 0, from: 10, tip: 'Hurts everything walking near it, all at once.' },
     { key: 'laser', name: 'Laser cannon', cost: 400, up: 400, rng: 3200, dmg: 1500, cd: 120, gnd: 0, air: 1, from: 50, tip: 'One slow, huge beam across the whole street. It goes through every flyer on its way.' },
@@ -76,6 +76,8 @@ const Sim = (() => {
   const furyCost = u => RUNE.fury * 2 ** Math.min(u, 40);
   const furyPct = u => RUNE.furyPct + RUNE.furyMore * Math.max(0, u - 1); // the bonus of use number u
   const off = (c, l) => { let m = c; for (let i = 0; i < l; i++) m *= 0.9; return Math.max(1, Math.round(m - 1e-6)); };
+  // frost stops a gadget. Grills only slow down, less with every level, and a fully upgraded one keeps the eight squares around it at half speed
+  const GRILL = 5, WARMTH = 50, grillFrost = l => 55 - 5 * l; // percent slower: 50 at level 1, 15 at level 8
   const power = l => 1 << (l - 1);
   const range = (k, l) => TOWERS[k].rng + 100 * (l - 1);
 
@@ -88,8 +90,13 @@ const Sim = (() => {
     fresh() { // rebuild what follows from the state
       this.grid = new Int32Array(WIDE * ROWS);
       for (const w of this.s.tw) this.grid[w.r * WIDE + w.c] = w.i;
-      this.dist = this.flow(-1); this.mut();
+      this.dist = this.flow(-1); this.heat(); this.mut();
     }
+    heat() { // squares next to a fully upgraded grill
+      this.warm = new Uint8Array(WIDE * ROWS);
+      for (const w of this.s.tw) if (w.k === GRILL && w.l >= MAXLV) for (let r = Math.max(0, w.r - 1); r <= Math.min(ROWS - 1, w.r + 1); r++) for (let c = Math.max(0, w.c - 1); c <= Math.min(WIDE - 1, w.c + 1); c++) this.warm[r * WIDE + c] = 1;
+    }
+    frost(w) { return w.k === GRILL ? grillFrost(w.l) : this.warm[w.r * WIDE + w.c] ? WARMTH : 100; } // how much slower frost makes this gadget, in percent
     mut() { this.mu = {}; for (const i of muts(this.s.seed, this.s.n)) this.mu[MUTS[i].key] = 1; }
     flow(block) { // walking distance to the exit; diagonals only where both sides are open
       const d = new Int32Array(WIDE * ROWS).fill(1e9), g = this.grid, C = this.cols, EXIT = GATE * WIDE + C - 1, open = i => !g[i] && i !== block;
@@ -144,11 +151,11 @@ const Sim = (() => {
       }
       if (op === 'u') {
         const w = this.tower(a); if (!w || w.l >= MAXLV) return false; const m = this.upPrice(p, w); if (s.cash[p] < m) return false;
-        s.cash[p] -= m; w.sp += m; w.l++; this.ev.push(['up', w.c, w.r]); return true;
+        s.cash[p] -= m; w.sp += m; w.l++; this.heat(); this.ev.push(['up', w.c, w.r]); return true;
       }
       if (op === 's') {
         const w = this.tower(a); if (!w || w.o !== p) return false;
-        s.cash[p] += Math.floor(w.sp * 0.6); s.tw.splice(s.tw.indexOf(w), 1); this.grid[w.r * WIDE + w.c] = 0; this.dist = this.flow(-1); this.ev.push(['sell', w.c, w.r]); return true;
+        s.cash[p] += Math.floor(w.sp * 0.6); s.tw.splice(s.tw.indexOf(w), 1); this.grid[w.r * WIDE + w.c] = 0; this.dist = this.flow(-1); this.heat(); this.ev.push(['sell', w.c, w.r]); return true;
       }
       if (op === 'd') { const m = this.bargain(p); if (s.cash[p] < m) return false; s.cash[p] -= m; s.rb[p]++; this.ev.push(['bargain', p, s.rb[p]]); return true; }
       if (op === 'f') { const m = this.fury(); if (s.cash[p] < m) return false; s.cash[p] -= m; s.fu++; s.ft = Math.max(s.ft, s.n) + RUNE.furyFor; this.ev.push(['fury', p]); return true; }
@@ -181,8 +188,8 @@ const Sim = (() => {
         const k = s.q.shift()[1], h = Math.round(FOES[k].hp * hpMul(s.n) * (s.np > 1 ? COOP_HP : 1) * (this.mu.horde ? 0.85 : 1) * (this.mu.sprint && !FOES[k].air ? 0.9 : 1));
         s.en.push({ i: s.id++, k, x: -1000, y: (this.mu.flock && FOES[k].air ? (s.id % 2 ? GATE - 2 : GATE + 2) : GATE) * 1000, c: 0, r: GATE, h, H: h, sh: this.mu.shield && k === M ? SHIELD * s.np : 0, sl: 0, sf: 0, bn: 0, bd: 0, lit: 0 }); } }
       // light and frost
-      const lamps = s.tw.filter(w => w.k === 2 && !w.fz);
-      for (const e of s.en) { e.lit = 0; for (const w of lamps) { const q = range(2, w.l), dx = e.x - w.c * 1000, dy = e.y - w.r * 1000; if (dx * dx + dy * dy <= q * q) e.lit = Math.max(e.lit, 5 + 10 * w.l); } }
+      const lamps = s.tw.filter(w => w.k === 2 && (!w.fz || this.frost(w) < 100));
+      for (const e of s.en) { e.lit = 0; for (const w of lamps) { const q = range(2, w.l), dx = e.x - w.c * 1000, dy = e.y - w.r * 1000; if (dx * dx + dy * dy <= q * q) e.lit = Math.max(e.lit, w.fz ? Math.round((5 + 10 * w.l) * WARMTH / 100) : 5 + 10 * w.l); } }
       for (const w of s.tw) if (w.fz) w.fz--;
       for (const e of s.en) if (e.k === F) for (const w of s.tw) if (Math.abs(e.x - w.c * 1000) <= 1300 && Math.abs(e.y - w.r * 1000) <= 1300) w.fz = 30;
       // walk
@@ -215,7 +222,8 @@ const Sim = (() => {
       // towers
       for (const e of s.en) e.go = FOES[e.k].air ? (this.cols * 1000 - e.x) / 100 : (e.c >= this.cols || e.c < 0 ? 0 : this.dist[e.r * WIDE + e.c]) + (Math.abs(e.x - e.c * 1000) + Math.abs(e.y - e.r * 1000)) / 100;
       for (const w of s.tw) {
-        if (w.cd > 0) w.cd--; if (w.cd > 0 || w.fz || w.k === 2) continue;
+        if (w.fz) { const v = 100 - this.frost(w); if (Math.floor(s.t * v / 100) === Math.floor((s.t - 1) * v / 100)) continue; } // a slowed gadget sits out some ticks
+        if (w.cd > 0) w.cd--; if (w.cd > 0 || w.k === 2) continue;
         const T = TOWERS[w.k], q = range(w.k, w.l), wx = w.c * 1000, wy = w.r * 1000, D = Math.round(T.dmg * power(w.l) * ((this.mu.rubber && w.k === 6) || (this.mu.wet && (w.k === 5 || w.k === 7)) ? 0.5 : 1));
         const can = [];
         for (const e of s.en) if (e.h > 0 && (FOES[e.k].air ? T.air : T.gnd) && this.seen(e) && near(e, wx, wy, q)) can.push(e);
@@ -263,6 +271,6 @@ const Sim = (() => {
   const until = (seed, n, k, far) => { for (let i = 1; i <= far; i++) if (wave(seed, n + i).some(x => x[0] === k)) return i; return 0; };
   const DC = [1, 0, 0, -1, 1, 1, -1, -1], DR = [0, -1, 1, 0, -1, 1, -1, 1];
   const near = (e, x, y, q) => { const dx = e.x - x, dy = e.y - y; return dx * dx + dy * dy <= q * q; };
-  return { Game, TOWERS, FOES, COLS, WIDE, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE, MUTS, muts, furyPct };
+  return { Game, TOWERS, FOES, COLS, WIDE, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE, MUTS, muts, furyPct, grillFrost, WARMTH };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
