@@ -322,9 +322,15 @@ const p = t => { const e = document.createElement('p'); e.textContent = t; retur
 function box(title, body, buttons) { $('over').classList.remove('wide'); $('oh').textContent = title; $('ob').replaceChildren(...[].concat(body)); $('or').replaceChildren(...buttons.map(([t, fn, go]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; if (go) b.className = 'go'; return b; })); $('over').hidden = false; $('or').firstChild?.focus(); }
 function pauseBox() { if (mode === 'solo') paused = true; hud(true); box('Paused', p(party ? `Either of you can resume. Party code: ${party.code}` : 'Your game saves at the start of every round.'), [['Resume', () => meta('P', false), 1], [mute ? 'Turn sound on' : 'Turn sound off', () => { mute = !mute; store.set('mute', mute); pauseBox(); }], ['Export layout', exportBox], ['Main menu', quit]]); }
 // the whole street as a picture, however long it is
+function runeList() { // for the picture: what each rune is doing right now
+  const s = game.s, left = game.furyLeft(), two = s.np > 1;
+  return [...s.rb.map((l, i) => [l ? `Bargain rune, level ${l}` : 'Bargain rune', l ? `Everything costs ${cut(l)}% less` : 'Not used yet', '#8fd0b4', l > 0, two ? i : -1]),
+    [s.fu ? `Fury rune, used ${s.fu} time${s.fu > 1 ? 's' : ''}` : 'Fury rune', left ? `+${Sim.furyPct(s.fu)}% damage, ${left} round${left > 1 ? 's' : ''} left` : s.fu ? `Not burning now. Next use: +${Sim.furyPct(s.fu + 1)}%` : 'Not used yet', '#ff8a4c', !!left, -1],
+    [s.xp ? `Expansion rune, ${s.xp} of 2` : 'Expansion rune', s.xp ? `Street is ${game.cols} columns long` : 'Not used yet', '#8fc3ea', s.xp > 0, -1]];
+}
 function exportBox() {
   const g = game, s = g.s, path = route(), two = s.np > 1, name = `zombie-detour-round-${s.n}.png`;
-  const c = Art.poster({ cols: g.cols, towers: s.tw, path, max: MAXLV, names: TOWERS.map(t => t.name), stats: [`Round ${s.n}`, `Lives ${s.lives}`, `Score ${s.score.toLocaleString('en-US')}`, `Path ${path.length} squares`], people: two ? [[me === 0 ? party?.name || 'You' : names[0], 0], [me === 1 ? party?.name || 'You' : names[1], 1]] : [] });
+  const c = Art.poster({ cols: g.cols, towers: s.tw, path, max: MAXLV, names: TOWERS.map(t => t.name), stats: [`Round ${s.n}`, `Lives ${s.lives}`, `Score ${s.score.toLocaleString('en-US')}`, `Path ${path.length} squares`], runes: runeList(), people: two ? [[me === 0 ? party?.name || 'You' : names[0], 0], [me === 1 ? party?.name || 'You' : names[1], 1]] : [] });
   c.toBlob(blob => {
     if (!blob || game !== g) return; const url = URL.createObjectURL(blob), wrap = document.createElement('div'), img = new Image(), note = 'The numbers are gadget levels, gold means fully upgraded.', can = saveFile.ready(), msg = p(can ? note : 'Press and hold the picture, or right-click it, to save it. ' + note);
     wrap.className = 'shot'; wrap.tabIndex = 0; img.src = url; img.alt = `The street in round ${s.n} with ${s.tw.length} gadgets`; wrap.append(img);

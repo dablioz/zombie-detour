@@ -91,7 +91,7 @@ const Art = (() => {
   }
   // the whole street as one picture: d = { cols, towers, path, stats: [text], people: [[name, 0|1]], names: [gadget names], max }
   function poster(d) {
-    const s = 60, W = (d.cols + 2) * s, top = 92, H = Math.round(11.1 * s), foot = 104, F = 'Overpass,"Trebuchet MS",sans-serif', c = document.createElement('canvas'); c.width = W; c.height = top + H + foot;
+    const s = 60, W = (d.cols + 2) * s, top = 92, H = Math.round(11.1 * s), foot = 104, rail = d.runes.length ? 92 : 0, F = 'Overpass,"Trebuchet MS",sans-serif', c = document.createElement('canvas'); c.width = W; c.height = top + H + foot + rail;
     const x = c.getContext('2d'), st = document.createElement('canvas'); st.width = W; st.height = H; const q = st.getContext('2d');
     const V = { s, port: false, cols: d.cols, at: (a, b) => ({ x: s * 1.5 + a * s, y: (H - 9 * s) / 2 + s * .62 + b * s }) };
     street(q, V, W, H); q.fillStyle = 'rgba(255,201,31,.8)'; for (const [a, b] of d.path) { const p = V.at(a, b); q.beginPath(); q.arc(p.x, p.y, s * .07, 0, T); q.fill(); }
@@ -105,6 +105,15 @@ const Art = (() => {
     const L = d.names.map((n, k) => [k, n, d.towers.filter(w => w.k === k).length]).filter(a => a[2]), u = Math.min(230, (W - 40) / Math.max(1, L.length)); x.textAlign = 'left';
     L.forEach(([k, n, m], i) => { const a = 24 + i * u, b = top + H + 54; tower(x, k, 1, 0, 0, a + 26, b + 4, 52, 1); x.fillStyle = INK; x.font = `900 24px ${F}`; x.fillText('×' + m, a + 58, b - 9); x.font = `800 14px ${F}`; x.fillText(n, a + 58, b + 15, u - 64); });
     if (!L.length) { x.fillStyle = INK; x.fillText('Nothing built yet', 28, top + H + 54); }
+    if (rail) { // runes: [title, detail, stone colour, in use, owner]
+      const a = top + H + foot, m = a + rail / 2 + 2, g = Math.min(430, (W - 48) / d.runes.length); x.fillStyle = '#fff8e6'; x.fillRect(0, a, W, rail); x.fillStyle = INK; x.fillRect(0, a, W, 4);
+      d.runes.forEach(([t, n, col, on, o], i) => {
+        const X = 26 + i * g; x.save(); x.globalAlpha = on ? 1 : .45; x.translate(X, m - 26); x.scale(1.04, 1.04); x.lineJoin = x.lineCap = 'round'; x.strokeStyle = INK;
+        x.lineWidth = 3.5; x.fillStyle = on ? col : '#b9b2c4'; const st = new Path2D('M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z'); x.fill(st); x.stroke(st); x.lineWidth = 4.5; x.stroke(new Path2D('M19 37V13l13 7-13 7 13 10')); x.restore();
+        let y = X + 64; if (o >= 0) { x.beginPath(); x.arc(y + 8, m - 14, 8, 0, T); x.fillStyle = OWN[o]; x.fill(); x.lineWidth = 3; x.strokeStyle = INK; x.stroke(); y += 25; }
+        x.fillStyle = INK; x.font = `900 21px ${F}`; x.fillText(t, y, m - 12, X + g - y - 14); x.font = `800 16px ${F}`; x.fillText(n, X + 64, m + 15, g - 78);
+      });
+    }
     return c;
   }
   return { foe, tower, street, poster, OWN, INK, clear: () => cache.clear() };
