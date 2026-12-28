@@ -1,6 +1,6 @@
 // Zombie Detour: screens, drawing loop, input and sound.
 {
-const $ = id => document.getElementById(id), { TOWERS, FOES, COLS, ROWS, GATE, MAXLV } = Sim;
+const $ = id => document.getElementById(id), { TOWERS, FOES, COLS, WIDE, ROWS, GATE, MAXLV } = Sim;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem('zd-' + k)); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('zd-' + k) : localStorage.setItem('zd-' + k, JSON.stringify(v)); } catch {} } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let game = null, mode = 'solo', me = 0, party = null, names = ['You', ''], speed = 1, paused = false, waiting = false;
@@ -83,7 +83,7 @@ function quit() { if (party) { party.close(); party = null; } game = null; mode 
 // ---------- a game starts
 function begin(g) {
   game = g; acc = 0; fx = []; aim.clear(); hashes = {}; pending = []; pick = -1; sel = 0; paused = false; waiting = false; ended = false; savedRound = g.s.n; if (mode !== 'guest') speed = 1; if (mode === 'solo') me = 0;
-  tray(); info(); openRunes(false); show('game'); hud(true); if (g.s.n === 0) note('Pick a gadget, then tap the street. Zombies come from the tunnel.', 6000);
+  tray(); info(); openRunes(false); cam = camT = 0; show('game'); hud(true); if (g.s.n === 0) note('Pick a gadget, then tap the street. Zombies come from the tunnel.', 6000);
 }
 function command(...c) { // c = [op, ...args] from this player
   if (!game || game.s.over) return false;
@@ -99,7 +99,7 @@ function tickOnce() { for (const e of game.s.en) { e.px = e.x; e.py = e.y; } gam
 function beat() {
   const now = performance.now(), dt = Math.min(1.5, (now - last) / 1000); last = now;
   if (party) { party.find(); if ($('lobby').hidden === false) lobby(); }
-  if (mode === 'host' && party && game) { for (const c of party.requests()) { const [op, a, b, d] = c; if (op === 'P' || op === 'S') meta(op, a); else if ('busgwdf'.includes(op) && String(op).length === 1) run([op, 1, a, b, d]); } friendAway(); }
+  if (mode === 'host' && party && game) { for (const c of party.requests()) { const [op, a, b, d] = c; if (op === 'P' || op === 'S') meta(op, a); else if ('busgwdfe'.includes(op) && String(op).length === 1) run([op, 1, a, b, d]); } friendAway(); }
   if (mode === 'guest' && party) guestBeat(dt);
   else if (game && !paused && !waiting && !game.s.over && !(mode === 'solo' && document.hidden)) {
     acc += dt * Sim.TPS * speed; let n = Math.min(200, Math.floor(acc)); acc -= Math.floor(acc); while (n-- > 0 && !game.s.over) tickOnce();
@@ -147,6 +147,8 @@ function events() {
     else if (k === 'clear') { if (Sim.until(game.s.seed, e[1], 9, 3) === 3) note('The Mayor arrives in 3 rounds.', 4500); const M = Sim.muts(game.s.seed, e[1] + 1), old = Sim.muts(game.s.seed, e[1]); if (M.length && M[0] !== old[0]) note(`New mutation: ${Sim.MUTS[M[0]].name}. ${Sim.MUTS[M[0]].tip}`, 8000); }
     else if (k === 'bargain') { play('help'); if (e[1] === me) note(`Your gadgets now cost ${cut(e[2])}% less.`); else note(`${names[1 - me]} bought a bargain rune.`); }
     else if (k === 'fury') { play('up'); note(`${e[1] === me ? 'You' : names[1 - me]} lit a fury rune: ${Sim.furyPct(game.s.fu)}% more damage.`); }
+    else if (k === 'share') note(e[1] === me ? `You paid your share. The street grows when ${names[1 - me]} pays too.` : `${names[1 - me]} paid for a longer street. Your share is in the Runes panel.`, 6000);
+    else if (k === 'grow') { play('help'); size(); camTo(camMax()); note(`The street is now ${e[1]} columns long. Use the arrows to look along it.`, 7000); }
     else if (k === 'give') note(e[1] === me ? `You sent $${e[2]}.` : `${names[1 - me]} sent you $${e[2]}.`);
     else if (k === 'over') finish();
   }
@@ -154,42 +156,59 @@ function events() {
 }
 
 // ---------- drawing
-const cv = $('board'), cx = cv.getContext('2d'); let V = { s: 30, port: false, at: (c, r) => ({ x: c, y: r }) }, bg = null, dpr = 1;
+const cv = $('board'), cx = cv.getContext('2d'); let cam = 0, camT = 0, V = { s: 30, port: false, cols: 20, at: (c, r) => ({ x: c, y: r }) }, bg = null, dpr = 1;
 function size() {
   const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr;
   const a = Math.min(W / 22, H / 11.1), b = Math.min(W / 10.8, H / 22.2), port = b > a, s = port ? b : a, ox = (W - s * (port ? 9 : 20)) / 2 + s / 2, oy = (H - s * (port ? 20 : 9)) / 2 + s * .62;
-  V = { s, port, W, H, at: port ? (c, r) => ({ x: ox + r * s, y: oy + c * s }) : (c, r) => ({ x: ox + c * s, y: oy + r * s }), cell: port ? (x, y) => [Math.round((y - oy) / s), Math.round((x - ox) / s)] : (x, y) => [Math.round((x - ox) / s), Math.round((y - oy) / s)] };
-  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; const q = bg.getContext('2d'); q.scale(dpr, dpr); Art.street(q, V, W, H); Art.clear(); costs();
+  const cols = game ? game.cols : COLS, more = (cols - COLS) * s, at0 = port ? (c, r) => ({ x: ox + r * s, y: oy + c * s }) : (c, r) => ({ x: ox + c * s, y: oy + r * s });
+  // the view shows 20 columns; cam is the first one. at() and cell() follow it, the street behind is drawn once at full length
+  V = { s, port, W, H, cols, at: port ? (c, r) => ({ x: ox + r * s, y: oy + (c - cam) * s }) : (c, r) => ({ x: ox + (c - cam) * s, y: oy + r * s }), cell: port ? (x, y) => [Math.round((y - oy) / s + cam), Math.round((x - ox) / s)] : (x, y) => [Math.round((x - ox) / s + cam), Math.round((y - oy) / s)] };
+  const w = W + (port ? 0 : more), h = H + (port ? more : 0); bg = document.createElement('canvas'); bg.width = Math.round(w * dpr); bg.height = Math.round(h * dpr); const q = bg.getContext('2d'); q.scale(dpr, dpr); Art.street(q, { ...V, at: at0 }, w, h); Art.clear(); costs(); camTo(camT);
+}
+// ---------- looking along the street
+let camAt = 0, edgeT = 0, lastE = null;
+const camMax = () => game ? game.cols - COLS : 0;
+function camTo(c, now) { camT = Math.max(0, Math.min(camMax(), c)); if (now || calm) cam = camT; }
+const page = d => camTo((d > 0 ? Math.floor(camT / 10 + .01) + 1 : Math.ceil(camT / 10 - .01) - 1) * 10);
+$('ago').onclick = () => page(-1); $('fwd').onclick = () => page(1);
+function look(now) { // moves the camera, and shows an arrow with a head count where the street goes on
+  const dt = Math.min(.1, (now - camAt) / 1000); camAt = now; cam += (camT - cam) * Math.min(1, dt * 11); if (Math.abs(camT - cam) < .01) cam = camT;
+  const max = camMax(), a = $('ago'), b = $('fwd'); a.hidden = !max || camT <= .01; b.hidden = !max || camT >= max - .01; if (!max) return;
+  let n = 0, m = 0; for (const e of game.s.en) { const x = e.x / 1000; if (x < cam - .6) n++; else if (x > cam + COLS - .4) m++; }
+  a.lastChild.textContent = n || ''; b.lastChild.textContent = m || ''; b.classList.toggle('warn', m > 0); $('stage').classList.toggle('port', V.port);
+  // carrying a gadget to the edge moves the street
+  if (hover && lastE && ((press && pick >= 0) || (drag && drag.on)) && now - edgeT > 220) { const h = hover[0] - camT, d = h >= COLS - 1 ? 1 : h <= 0 ? -1 : 0; if (d) { edgeT = now; camTo(camT + d); } over(...lastE); }
 }
 new ResizeObserver(() => { if (!$('game').hidden) size(); if (!$('menu').hidden) scene(); }).observe(document.body); const ros = new ResizeObserver(() => { if (!$('game').hidden) size(); }); ros.observe($('stage'));
 const ring = (c, r, q, f, l) => { const p = V.at(c, r); cx.beginPath(); cx.arc(p.x, p.y, q / 1000 * V.s, 0, 7); cx.fillStyle = f; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = l; cx.stroke(); };
 function draw(now) {
-  requestAnimationFrame(draw); if (!game || $('game').hidden || !bg) return; const s = game.s, z = V.s; hud();
-  cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(bg, 0, 0); cx.setTransform(dpr, 0, 0, dpr, 0, 0); if (now < shake && !calm) cx.translate(Math.sin(now) * 3, Math.cos(now * 1.3) * 3);
+  requestAnimationFrame(draw); if (!game || $('game').hidden || !bg) return; const s = game.s; if (V.cols !== game.cols) size(); const z = V.s; hud(); look(now);
+  const seen = p => V.port ? p.y > -z * 2 && p.y < V.H + z * 2 : p.x > -z * 2 && p.x < V.W + z * 2;
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(bg, V.port ? 0 : -Math.round(cam * z * dpr), V.port ? -Math.round(cam * z * dpr) : 0); cx.setTransform(dpr, 0, 0, dpr, 0, 0); if (now < shake && !calm) cx.translate(Math.sin(now) * 3, Math.cos(now * 1.3) * 3);
   const cell = (c, r, f) => { const p = V.at(c, r); cx.fillStyle = f; cx.fillRect(p.x - z / 2, p.y - z / 2, z, z); };
-  if (pick >= 0 && (hover || drag)) for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) if ((c + r) % 2 && !game.grid[r * COLS + c]) cell(c, r, 'rgba(255,248,230,.12)');
+  if (pick >= 0 && (hover || drag)) for (let c = 0; c < game.cols; c++) for (let r = 0; r < ROWS; r++) if ((c + r) % 2 && !game.grid[r * WIDE + c]) cell(c, r, 'rgba(255,248,230,.12)');
   // the way they will walk
-  if (pick >= 0 || s.ph !== 1) { let i = GATE * COLS, n = 0; cx.fillStyle = 'rgba(255,201,31,.75)'; while (n++ < 180 && i !== GATE * COLS + COLS - 1) { const c = i % COLS, r = (i - c) / COLS, p = V.at(c, r), o = Math.floor(now / 160) % 3 === n % 3; cx.beginPath(); cx.arc(p.x, p.y, z * (o && !calm ? .1 : .065), 0, 7); cx.fill(); let b = 1e9, j = i; for (const [dc, dr] of [[1, 0], [0, -1], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) { const x = c + dc, y = r + dr; if (x < 0 || y < 0 || x >= COLS || y >= ROWS || game.grid[y * COLS + x]) continue; if (dc && dr && (game.grid[r * COLS + x] || game.grid[y * COLS + c])) continue; const q = game.dist[y * COLS + x] + (dc && dr ? 14 : 10); if (q < b) { b = q; j = y * COLS + x; } } if (j === i) break; i = j; } }
+  if (pick >= 0 || s.ph !== 1) { let i = GATE * WIDE, n = 0; cx.fillStyle = 'rgba(255,201,31,.75)'; while (n++ < 360 && i !== GATE * WIDE + game.cols - 1) { const c = i % WIDE, r = (i - c) / WIDE, p = V.at(c, r), o = Math.floor(now / 160) % 3 === n % 3; cx.beginPath(); cx.arc(p.x, p.y, z * (o && !calm ? .1 : .065), 0, 7); cx.fill(); let b = 1e9, j = i; for (const [dc, dr] of [[1, 0], [0, -1], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) { const x = c + dc, y = r + dr; if (x < 0 || y < 0 || x >= game.cols || y >= ROWS || game.grid[y * WIDE + x]) continue; if (dc && dr && (game.grid[r * WIDE + x] || game.grid[y * WIDE + c])) continue; const q = game.dist[y * WIDE + x] + (dc && dr ? 14 : 10); if (q < b) { b = q; j = y * WIDE + x; } } if (j === i) break; i = j; } }
   const w = sel && game.tower(sel); if (w) ring(w.c, w.r, Sim.range(w.k, w.l), 'rgba(255,201,31,.2)', '#ffc91f');
   for (const l of s.tw) if (l.k === 2 && !l.fz) { const p = V.at(l.c, l.r), q = Sim.range(2, l.l) / 1000 * z, g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, q); g.addColorStop(0, 'rgba(255,240,160,.26)'); g.addColorStop(1, 'rgba(255,240,160,.05)'); cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, p.y, q, 0, 7); cx.fill(); }
   // things in front are drawn later
   const L = []; const live = !paused && !waiting && !s.over, f = live ? Math.max(0, Math.min(1, acc)) : 1;
-  for (const t of s.tw) { const p = V.at(t.c, t.r); L.push([p.y + z * .2, () => { Art.tower(cx, t.k, t.l, t.o, aim.get(t.i) ?? (V.port ? -Math.PI / 2 : Math.PI), p.x, p.y, z, dpr); if (t.fz) { cx.fillStyle = 'rgba(150,222,250,.6)'; cx.strokeStyle = '#e9fbff'; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(p.x - z * .44, p.y - z * .56, z * .88, z * .96, z * .14); cx.fill(); cx.stroke(); } }]); }
+  for (const t of s.tw) { const p = V.at(t.c, t.r); if (seen(p)) L.push([p.y + z * .2, () => { Art.tower(cx, t.k, t.l, t.o, aim.get(t.i) ?? (V.port ? -Math.PI / 2 : Math.PI), p.x, p.y, z, dpr); if (t.fz) { cx.fillStyle = 'rgba(150,222,250,.6)'; cx.strokeStyle = '#e9fbff'; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(p.x - z * .44, p.y - z * .56, z * .88, z * .96, z * .14); cx.fill(); cx.stroke(); } }]); }
   for (const e of s.en) { const F = FOES[e.k], x = ((e.px ?? e.x) + (e.x - (e.px ?? e.x)) * f) / 1000, y = ((e.py ?? e.y) + (e.y - (e.py ?? e.y)) * f) / 1000, p = V.at(x, y), big = e.k === 9 ? 1.7 : e.k === 7 || e.k === 4 ? 1.12 : 1;
-    L.push([p.y + z * .3 + (F.air ? 999 : 0), () => { const hid = !game.seen(e), rate = F.v * (e.sl ? .55 : 1), fr = calm ? 0 : Math.floor(s.t * rate / 150 + e.i) % 4, up = F.air ? z * .55 : 0; cx.fillStyle = 'rgba(20,14,26,.3)'; cx.beginPath(); cx.ellipse(p.x, p.y + z * .3, z * .3 * big, z * .09 * big, 0, 0, 7); cx.fill();
+    if (seen(p)) L.push([p.y + z * .3 + (F.air ? 999 : 0), () => { const hid = !game.seen(e), rate = F.v * (e.sl ? .55 : 1), fr = calm ? 0 : Math.floor(s.t * rate / 150 + e.i) % 4, up = F.air ? z * .55 : 0; cx.fillStyle = 'rgba(20,14,26,.3)'; cx.beginPath(); cx.ellipse(p.x, p.y + z * .3, z * .3 * big, z * .09 * big, 0, 0, 7); cx.fill();
       if (hid) cx.globalAlpha = .28; Art.foe(cx, e.k, fr, p.x, p.y + z * .32 - up - (fr % 2 && !calm ? z * .03 : 0), z * .98 * big, dpr); cx.globalAlpha = 1;
       if (e.sh > 0) { cx.fillStyle = 'rgba(255,211,77,.22)'; cx.strokeStyle = '#ffd34d'; cx.lineWidth = 3; cx.beginPath(); cx.ellipse(p.x, p.y - z * .45, z * .85, z * 1.05, 0, 0, 7); cx.fill(); cx.stroke(); }
       if (e.sl) { cx.fillStyle = 'rgba(120,225,245,.75)'; cx.beginPath(); cx.ellipse(p.x, p.y + z * .3 - up, z * .3 * big, z * .1, 0, 0, 7); cx.fill(); } if (e.bn) { cx.fillStyle = fr % 2 ? '#ff8f2c' : '#ffc91f'; cx.beginPath(); cx.ellipse(p.x + z * .1, p.y - z * .25, z * .09, z * .17, 0, 0, 7); cx.fill(); }
       if (e.h < e.H && !hid) { const bw = z * .74 * big, by = p.y + z * .32 - up - z * (e.k === 9 ? 1.36 : 1.08) * big; cx.fillStyle = Art.INK; cx.fillRect(p.x - bw / 2 - 1.5, by - 1.5, bw + 3, z * .1 + 3); cx.fillStyle = e.h / e.H > .5 ? '#8fdc5a' : e.h / e.H > .25 ? '#ffc91f' : '#ff5a47'; cx.fillRect(p.x - bw / 2, by, bw * e.h / e.H, z * .1); } }]); }
   L.sort((a, b) => a[0] - b[0]); for (const q of L) q[1]();
   effects(now);
-  if (game.furyLeft()) { const a = V.at(-.5, -.5), b = V.at(19.5, 8.5); cx.strokeStyle = `rgba(255,107,44,${calm ? .7 : .55 + .3 * Math.sin(now / 260)})`; cx.lineWidth = z * .16; cx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); }
+  if (game.furyLeft()) { const a = V.at(-.5, -.5), b = V.at(V.cols - .5, 8.5); cx.strokeStyle = `rgba(255,107,44,${calm ? .7 : .55 + .3 * Math.sin(now / 260)})`; cx.lineWidth = z * .16; cx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); }
   // builds: mine, on their way, and my friend's hand
   const ghost = (k, c, r, o, bad) => { const p = V.at(c, r); cell(c, r, bad ? 'rgba(229,72,77,.5)' : 'rgba(255,248,230,.35)'); cx.globalAlpha = .75; Art.tower(cx, k, 1, o, V.port ? -Math.PI / 2 : Math.PI, p.x, p.y, z, dpr); cx.globalAlpha = 1; };
   for (const q of pending) ghost(q[0], q[1], q[2], me);
-  if (pick >= 0 && hover) { const bad = game.why(...hover); if (hover[0] >= 0 && hover[1] >= 0 && hover[0] < COLS && hover[1] < ROWS && !game.grid[hover[1] * COLS + hover[0]]) { ring(hover[0], hover[1], TOWERS[pick].rng, bad ? 'rgba(229,72,77,.18)' : 'rgba(255,201,31,.2)', bad ? '#e5484d' : '#ffc91f'); ghost(pick, ...hover, me, !!bad || s.cash[me] < game.price(me, pick)); } }
-  const cu = party && party.them && !party.gone && party.them.presence.cu; if (Array.isArray(cu) && Number.isInteger(cu[0]) && Number.isInteger(cu[1]) && TOWERS[cu[2]] && cu[0] >= 0 && cu[0] < COLS && cu[1] >= 0 && cu[1] < ROWS) { ghost(cu[2], cu[0], cu[1], 1 - me); const p = V.at(cu[0], cu[1]); cx.strokeStyle = Art.OWN[1 - me]; cx.lineWidth = 3; cx.strokeRect(p.x - z / 2, p.y - z / 2, z, z); }
-  if (s.ph === 0) { const n = Math.ceil(s.tm / Sim.TPS), p = V.at(9.5, 4); cx.font = `900 ${z * 3}px Overpass,sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.lineWidth = z * .3; cx.lineJoin = 'round'; cx.strokeStyle = Art.INK; cx.strokeText(n, p.x, p.y); cx.fillStyle = '#ffc91f'; cx.fillText(n, p.x, p.y); }
+  if (pick >= 0 && hover) { const bad = game.why(...hover); if (hover[0] >= 0 && hover[1] >= 0 && hover[0] < game.cols && hover[1] < ROWS && !game.grid[hover[1] * WIDE + hover[0]]) { ring(hover[0], hover[1], TOWERS[pick].rng, bad ? 'rgba(229,72,77,.18)' : 'rgba(255,201,31,.2)', bad ? '#e5484d' : '#ffc91f'); ghost(pick, ...hover, me, !!bad || s.cash[me] < game.price(me, pick)); } }
+  const cu = party && party.them && !party.gone && party.them.presence.cu; if (Array.isArray(cu) && Number.isInteger(cu[0]) && Number.isInteger(cu[1]) && TOWERS[cu[2]] && cu[0] >= 0 && cu[0] < game.cols && cu[1] >= 0 && cu[1] < ROWS) { ghost(cu[2], cu[0], cu[1], 1 - me); const p = V.at(cu[0], cu[1]); cx.strokeStyle = Art.OWN[1 - me]; cx.lineWidth = 3; cx.strokeRect(p.x - z / 2, p.y - z / 2, z, z); }
+  if (s.ph === 0) { const n = Math.ceil(s.tm / Sim.TPS), p = V.at(cam + 9.5, 4); cx.font = `900 ${z * 3}px Overpass,sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.lineWidth = z * .3; cx.lineJoin = 'round'; cx.strokeStyle = Art.INK; cx.strokeText(n, p.x, p.y); cx.fillStyle = '#ffc91f'; cx.fillText(n, p.x, p.y); }
 }
 function effects(now) {
   const z = V.s; fx = fx.filter(f => now - f.t < f.d);
@@ -201,7 +220,7 @@ function effects(now) {
     else if (f.k === 'rocket' || f.k === 'lob') { const x = a.x + (b.x - a.x) * q, y = a.y + (b.y - a.y) * q - (f.k === 'lob' ? Math.sin(q * Math.PI) * z * 1.5 : 0); dot(x, y, z * .15, Art.INK); dot(x, y, z * .1, f.k === 'lob' ? '#fff8e6' : '#e5484d'); if (f.k === 'rocket') dot(x - (b.x - a.x) * .07, y - (b.y - a.y) * .07, z * .08, '#ffb13c'); }
     else if (f.k === 'fire') for (let i = 1; i < 7; i++) { const u = i / 6; if (u < q * 2.4) { dot(a.x + (b.x - a.x) * u + Math.sin(i * 9 + now / 40) * z * .08, a.y + (b.y - a.y) * u, z * (.07 + .17 * u) * (1 - q * .7), i % 2 ? '#ff8f2c' : '#ffd34d'); } }
     else if (f.k === 'zap') { let o = a; for (let i = 0; i + 1 < f.p.length; i += 2) { const e = V.at(f.p[i], f.p[i + 1]); for (const [w, c] of [[z * .17, '#7c8bff'], [z * .07, '#fff']]) { cx.strokeStyle = c; cx.lineWidth = w; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(o.x, o.y); for (let j = 1; j < 5; j++) cx.lineTo(o.x + (e.x - o.x) * j / 5 + ((j * 37 + i * 13) % 7 - 3) * z * .05, o.y + (e.y - o.y) * j / 5 + ((j * 53 + i * 29) % 7 - 3) * z * .05); cx.lineTo(e.x, e.y); cx.stroke(); } o = e; } }
-    else if (f.k === 'beam') { a.y -= z * .2; b.y -= z * .34; const m = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / m, uy = (b.y - a.y) / m, p = V.at(-.5, -.5), e = V.at(19.5, 8.5), far = Math.min(ux > 0 ? (e.x - a.x) / ux : ux < 0 ? (p.x - a.x) / ux : 1e9, uy > 0 ? (e.y - a.y) / uy : uy < 0 ? (p.y - a.y) / uy : 1e9), w = 1 - q * q; for (const [c, k] of [['rgba(255,46,99,.35)', .8], ['#ff4f7b', .42], ['#fff', .17]]) line(a.x + ux * z * .45, a.y + uy * z * .45, a.x + ux * far, a.y + uy * far, c, z * k * w); }
+    else if (f.k === 'beam') { a.y -= z * .2; b.y -= z * .34; const m = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / m, uy = (b.y - a.y) / m, p = V.at(-.5, -.5), e = V.at(V.cols - .5, 8.5), far = Math.min(ux > 0 ? (e.x - a.x) / ux : ux < 0 ? (p.x - a.x) / ux : 1e9, uy > 0 ? (e.y - a.y) / uy : uy < 0 ? (p.y - a.y) / uy : 1e9), w = 1 - q * q; for (const [c, k] of [['rgba(255,46,99,.35)', .8], ['#ff4f7b', .42], ['#fff', .17]]) line(a.x + ux * z * .45, a.y + uy * z * .45, a.x + ux * far, a.y + uy * far, c, z * k * w); }
     else if (f.k === 'glow') { cx.strokeStyle = `rgba(201,255,94,${.7 * (1 - q)})`; cx.lineWidth = z * .1; cx.beginPath(); cx.arc(a.x, a.y + z * .14, Sim.range(7, f.l) / 1000 * z * q, 0, 7); cx.stroke(); }
     else if (f.k === 'boom') { dot(a.x, a.y, f.z * z * (.4 + .6 * q), `rgba(255,143,44,${.55 * (1 - q)})`); dot(a.x, a.y, f.z * z * .5 * (1 - q), '#fff3b8'); }
     else if (f.k === 'puff') for (let i = 0; i < 6; i++) dot(a.x + Math.cos(i) * z * .6 * q, a.y + z * .3 + Math.sin(i) * z * .3 * q, z * .14 * (1 - q), '#fff8e6');
@@ -213,7 +232,7 @@ requestAnimationFrame(draw);
 let shown = '';
 function hud(force) {
   if (!game) return; const s = game.s, two = s.np > 1; names = party ? [party.host ? party.name : (party.them && String(party.them.presence.nm || 'Friend').slice(0, 14)) || 'Friend', party.host ? (party.them && String(party.them.presence.nm || 'Friend').slice(0, 14)) || 'Friend' : party.name] : ['You', ''];
-  const key = [s.n, s.lives, s.score, s.cash, s.ph, speed, paused, sel, sel && game.tower(sel)?.l, pick, names, mode, s.rb, s.fu, s.ft, s.tr].join('|'); if (key === shown && !force) return; shown = key;
+  const key = [s.n, s.lives, s.score, s.cash, s.ph, speed, paused, sel, sel && game.tower(sel)?.l, pick, names, mode, s.rb, s.fu, s.ft, s.tr, s.xp, s.xb].join('|'); if (key === shown && !force) return; shown = key;
   $('hr').textContent = s.n; $('hv').textContent = s.lives; $('hl').style.color = s.lives < 6 ? 'var(--red)' : ''; $('hs').textContent = s.score.toLocaleString('en-US');
   $('m1').hidden = $('give').hidden = !two; $('c0').textContent = '$' + s.cash[0]; $('c1').textContent = '$' + (s.cash[1] ?? 0); $('n0').textContent = two ? me === 0 ? 'You' : names[0] : 'Money'; $('n1').textContent = me === 1 ? 'You' : names[1];
   $('give').disabled = s.cash[me] < 10; $('next').style.visibility = s.ph === 1 ? 'hidden' : ''; $('speed').textContent = '×' + speed; $('pause').lastChild.textContent = paused ? 'Resume' : 'Pause'; $('pause').setAttribute('aria-label', paused ? 'Resume' : 'Pause'); $('pause').classList.toggle('held', paused); soon(); costs(); info(); runes();
@@ -226,11 +245,13 @@ function runes() {
   const s = game.s, l = s.rb[me] || 0, left = game.furyLeft(), a = game.bargain(me), b = game.fury(); $('brune').classList.toggle('fury', !!left); $('lit').hidden = !left; $('lit').textContent = left; if ($('runes').hidden) return;
   $('r1h').textContent = l ? `Bargain rune, level ${l}` : 'Bargain rune'; $('r1p').textContent = l ? `Your gadgets and upgrades cost ${cut(l)}% less. Next level: ${cut(l + 1)}% less.` : 'Your gadgets and upgrades cost 10% less for the rest of the game. No level limit.'; $('r1b').textContent = '$' + a.toLocaleString('en-US'); $('r1b').disabled = s.cash[me] < a;
   $('r2p').textContent = left ? `Burning: +${Sim.furyPct(s.fu)}% damage, ${left} round${left > 1 ? 's' : ''} left. Another adds 5 and raises it to +${Sim.furyPct(s.fu + 1)}%.` : `All gadgets do ${Sim.furyPct(s.fu + 1)}% more damage for 5 rounds. Each use is stronger, and costs double.`; $('r2b').textContent = '$' + b.toLocaleString('en-US'); $('r2b').disabled = s.cash[me] < b;
+  const c = game.grow(), two = s.np > 1, paid = s.xb[me], theirs = two && s.xb[1 - me];
+  $('r3p').textContent = !c ? `The street is at its full size, ${game.cols} columns.` : paid ? `You paid your share. Waiting for ${names[1 - me]}.` : `10 more columns in front of your door. Your maze stays as it is.${theirs ? ` ${names[1 - me]} already paid.` : two ? ' You both pay.' : ''}`; $('r3b').hidden = !c; $('r3b').textContent = paid ? 'Paid' : '$' + c.toLocaleString('en-US'); $('r3b').disabled = !!paid || s.cash[me] < c;
   const mu = active(); $('muts').hidden = !mu.length; $('muts').replaceChildren(...mu.map(m => { const d = document.createElement('div'), t = document.createElement('b'); t.textContent = m.name + ': '; d.append(t, m.tip); return d; }));
   $('rs').textContent = s.tr ? `Mayors beaten: ${s.tr}, for ${s.tr * 20}% more damage` : 'Beat a Mayor for 20% more damage, for good';
 }
 function openRunes(v) { $('runes').hidden = !v; $('brune').setAttribute('aria-expanded', v); if (v) { sel = 0; pick = -1; hover = null; info(); costs(); runes(); } }
-$('brune').onclick = () => openRunes($('runes').hidden); $('rclose').onclick = () => openRunes(false); $('r1b').onclick = () => command('d') || play('no'); $('r2b').onclick = () => command('f') || play('no');
+$('brune').onclick = () => openRunes($('runes').hidden); $('rclose').onclick = () => openRunes(false); $('r1b').onclick = () => command('d') || play('no'); $('r2b').onclick = () => command('f') || play('no'); $('r3b').onclick = () => command('e') || play('no');
 function tray() {
   if (!game) return; const T = $('tray'); if (T.children.length !== TOWERS.length) { T.innerHTML = ''; TOWERS.forEach((t, k) => { const b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('span'), m = document.createElement('b'); b.id = 'gadget-' + k; b.title = `${t.name}: ${t.tip}`; n.textContent = t.name; b.append(c, n, m); T.append(b);
     b.onpointerdown = e => { if (e.button || !game.unlocked(k)) return; b.setPointerCapture(e.pointerId); drag = { k, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType !== 'mouse' }; };
@@ -252,21 +273,23 @@ $('give').onclick = () => command('g', 10); $('next').onclick = () => command('w
 $('pause').onclick = togglePause; function togglePause() { if (!game || game.s.over || waiting) return; meta('P', !paused); }
 
 // ---------- touching the street
-function over(e, lift) { const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top - (lift ? V.s * 1.3 : 0), c = V.cell(x, y); hover = c[0] >= 0 && c[1] >= 0 && c[0] < COLS && c[1] < ROWS ? c : null; }
+function over(e, lift) { lastE = [{ clientX: e.clientX, clientY: e.clientY }, lift]; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top - (lift ? V.s * 1.3 : 0), c = V.cell(x, y); hover = c[0] >= 0 && c[1] >= 0 && c[0] < game.cols && c[1] < ROWS ? c : null; }
 function place() {
-  if (!hover || pick < 0) return; const [c, r] = hover, id = game.grid[r * COLS + c]; if (id) { sel = id; pick = -1; hover = null; info(); costs(); return; }
+  if (!hover || pick < 0) return; const [c, r] = hover, id = game.grid[r * WIDE + c]; if (id) { sel = id; pick = -1; hover = null; info(); costs(); return; }
   const why = game.why(c, r), t = pick; if (why || game.s.cash[me] < game.price(me, pick)) { note(why || `You need $${game.price(me, pick)} for that.`, 1800); play('no'); return; } command('b', pick, c, r);
 }
-// mouse: click builds. Touch: press, slide to the right square, lift to build
-let press = false;
-cv.onpointermove = e => { if (game && (e.pointerType === 'mouse' || press)) over(e); }; cv.onpointerleave = () => { if (!drag) hover = null; }; cv.onpointercancel = () => { press = false; hover = null; };
-function tap() { if (!hover) return; const id = game.grid[hover[1] * COLS + hover[0]]; if (id) { sel = sel === id ? 0 : id; pick = -1; info(); costs(); } else if (pick >= 0) place(); else if (sel) { sel = 0; info(); } else note('Pick a gadget below first.', 1600); }
-cv.onpointerdown = e => { if (!game || e.button) return; if (!$('runes').hidden) return openRunes(false); over(e); if (e.pointerType === 'mouse') tap(); else { press = true; try { cv.setPointerCapture(e.pointerId); } catch {} } };
-cv.onpointerup = e => { if (!press) return; press = false; over(e); tap(); hover = null; };
+// with a gadget picked: a click builds, and on touch you press, slide to the right square and lift. Without one, dragging moves along a longer street
+let press = false, pan = null, keys = false; // keys: the build cursor is being moved with the keyboard
+cv.onpointermove = e => { if (!game) return; if (keys && !e.movementX && !e.movementY) return; keys = false; if (pan) { const d = V.port ? pan.y - e.clientY : pan.x - e.clientX; if (pan.on || Math.abs(d) > 9) { pan.on = true; hover = null; camTo(pan.cam + d / V.s, true); } return; } if (e.pointerType === 'mouse' || press) over(e); };
+cv.onpointerleave = () => { if (!drag && !pan && !keys) hover = null; }; cv.onpointercancel = () => { press = false; pan = null; hover = null; };
+function tap() { if (!hover) return; const id = game.grid[hover[1] * WIDE + hover[0]]; if (id) { sel = sel === id ? 0 : id; pick = -1; info(); costs(); } else if (pick >= 0) place(); else if (sel) { sel = 0; info(); } else note('Pick a gadget below first.', 1600); }
+cv.onpointerdown = e => { if (!game || e.button) return; if (!$('runes').hidden) return openRunes(false); over(e); if (pick < 0 && camMax()) { pan = { x: e.clientX, y: e.clientY, cam: camT, on: false }; try { cv.setPointerCapture(e.pointerId); } catch {} } else if (e.pointerType === 'mouse') tap(); else { press = true; try { cv.setPointerCapture(e.pointerId); } catch {} } };
+cv.onpointerup = e => { if (pan) { const moved = pan.on; pan = null; if (!moved) { over(e); tap(); } if (e.pointerType !== 'mouse') hover = null; return; } if (!press) return; press = false; over(e); tap(); hover = null; };
+cv.addEventListener('wheel', e => { if (!game || !camMax()) return; e.preventDefault(); camTo(camT + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / 60); }, { passive: false });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || $('game').hidden || !game || !$('over').hidden || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key; let done = true;
-  if (k >= '1' && k <= '9') { if (game.unlocked(k - 1)) choose(k - 1); } else if (k === 'Escape') { openRunes(false); pick = -1; sel = 0; info(); costs(); } else if (k.startsWith('Arrow')) { const [dc, dr] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k], [x, y] = V.port ? [dr, dc] : [dc, dr], h = hover || [3, 4]; hover = [Math.max(0, Math.min(COLS - 1, h[0] + x)), Math.max(0, Math.min(ROWS - 1, h[1] + y))]; }
-  else if (k === 'Enter' && e.target === cv && hover) { const id = game.grid[hover[1] * COLS + hover[0]]; if (id) { sel = id; pick = -1; info(); costs(); } else place(); } else if (k === 'u' && sel) command('u', sel); else if (k === 'x' && sel) $('isell').hidden || $('isell').click(); else if (k === 'f') $('speed').click(); else if (k === 'r') openRunes($('runes').hidden); else if (k === 'p' || (k === ' ' && e.target === cv)) togglePause(); else done = false;
+  if (k >= '1' && k <= '9') { if (game.unlocked(k - 1)) choose(k - 1); } else if (k === 'Escape') { openRunes(false); pick = -1; sel = 0; info(); costs(); } else if (k.startsWith('Arrow')) { keys = true; const [dc, dr] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k], [x, y] = V.port ? [dr, dc] : [dc, dr], h = hover || [3, 4]; hover = [Math.max(0, Math.min(game.cols - 1, h[0] + x)), Math.max(0, Math.min(ROWS - 1, h[1] + y))];  if (hover[0] < camT + 1) camTo(hover[0] - 1); else if (hover[0] > camT + COLS - 2) camTo(hover[0] - COLS + 2); }
+  else if (k === 'Enter' && e.target === cv && hover) { const id = game.grid[hover[1] * WIDE + hover[0]]; if (id) { sel = id; pick = -1; info(); costs(); } else place(); } else if (k === 'u' && sel) command('u', sel); else if (k === 'x' && sel) $('isell').hidden || $('isell').click(); else if (k === 'f') $('speed').click(); else if (k === 'r') openRunes($('runes').hidden); else if (k === '[' || k === 'PageUp') page(-1); else if (k === ']' || k === 'PageDown') page(1); else if (k === 'p' || (k === ' ' && e.target === cv)) togglePause(); else done = false;
   if (done) e.preventDefault();
 });
 
@@ -287,7 +310,7 @@ $('full').onclick = $('gfull').onclick = toggleFull; for (const e of ['fullscree
 const p = t => { const e = document.createElement('p'); e.textContent = t; return e; };
 function box(title, body, buttons) { $('oh').textContent = title; $('ob').replaceChildren(...[].concat(body)); $('or').replaceChildren(...buttons.map(([t, fn, go]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; if (go) b.className = 'go'; return b; })); $('over').hidden = false; $('or').firstChild?.focus(); }
 function pauseBox() { if (mode === 'solo') paused = true; hud(true); box('Paused', p(party ? `Either of you can resume. Party code: ${party.code}` : 'Your game saves at the start of every round.'), [['Resume', () => meta('P', false), 1], [mute ? 'Turn sound on' : 'Turn sound off', () => { mute = !mute; store.set('mute', mute); pauseBox(); }], ['Main menu', quit]]); }
-function help() { const u = document.createElement('ul'); for (const t of ['Zombies leave the tunnel and take the shortest open way to your front door. Every gadget blocks its square, so build walls and make them walk further. You can never close the street completely.', 'Tap a gadget, then tap squares to build. You can also drag it onto the street. Tap one you built to upgrade or sell it.', 'Ghosts need a floodlight. Pigeons ignore the maze and need bottle racks, or a laser cannon later on. Frostbites freeze gadgets beside them. The Mayor shows up every 25 rounds.', 'Each zombie that gets in costs a life. You have 20. Every Mayor you beat makes all gadgets hit 20% harder for good.', 'Runes: a bargain rune takes 10% off your prices for good, and you can keep buying levels. A fury rune gives the whole street more damage for 5 rounds: 50% the first time and 10 points more with every use. It starts cheap and doubles in price each time.', 'From round 101 zombies mutate: every 25 rounds a new mutation arrives and changes what works best. The Runes panel tells you which ones are active.', 'With a friend: you each have your own money and bargain runes and both get full pay for every zombie, whoever hits it. Zombies have twice the health. Lives are shared, and you can give each other money.', 'Keys: 1 to 9 pick, arrows and Enter build, U upgrade, X sell, F speed, R runes, P pause.']) { const l = document.createElement('li'); l.textContent = t; u.append(l); } box('How to play', u, [['Got it', () => $('over').hidden = true, 1]]); }
+function help() { const u = document.createElement('ul'); for (const t of ['Zombies leave the tunnel and take the shortest open way to your front door. Every gadget blocks its square, so build walls and make them walk further. You can never close the street completely.', 'Tap a gadget, then tap squares to build. You can also drag it onto the street. Tap one you built to upgrade or sell it.', 'Ghosts need a floodlight. Pigeons ignore the maze and need bottle racks, or a laser cannon later on. Frostbites freeze gadgets beside them. The Mayor shows up every 25 rounds.', 'Each zombie that gets in costs a life. You have 20. Every Mayor you beat makes all gadgets hit 20% harder for good.', 'Runes: a bargain rune takes 10% off your prices for good, and you can keep buying levels. A fury rune gives the whole street more damage for 5 rounds: 50% the first time and 10 points more with every use. It starts cheap and doubles in price each time.', 'An expansion rune makes the street 10 columns longer, up to twice. Look along it with the arrows at the edge, by dragging the street, or with the mouse wheel. The number on an arrow counts the zombies over there.', 'From round 101 zombies mutate: every 25 rounds a new mutation arrives and changes what works best. The Runes panel tells you which ones are active.', 'With a friend: you each have your own money and bargain runes and both get full pay for every zombie, whoever hits it. Zombies have twice the health. Lives are shared, and you can give each other money.', 'Keys: 1 to 9 pick, arrows and Enter build, U upgrade, X sell, F speed, R runes, P pause, [ and ] look along a longer street.']) { const l = document.createElement('li'); l.textContent = t; u.append(l); } box('How to play', u, [['Got it', () => $('over').hidden = true, 1]]); }
 function finish() {
   if (ended) return; ended = true; const s = game.s, k = s.np > 1 ? 'party' : 'solo', rec = s.score > (best[k]?.score || 0); if (rec) { best[k] = { score: s.score, n: s.n }; store.set('best', best); } if (mode !== 'guest') store.set('save', null);
   const d = document.createElement('dl'); for (const [t, v] of [['Round', s.n], [s.np > 1 ? 'Team score' : 'Score', s.score.toLocaleString('en-US')], [s.np > 1 ? 'Best together' : 'Best alone', best[k].score.toLocaleString('en-US')]]) { const q = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = t; b.textContent = v; q.append(a, b); d.append(q); }

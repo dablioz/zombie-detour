@@ -21,7 +21,7 @@ Sem o Redis o jogo abre, mas duas pessoas podem cair em cópias diferentes do se
 
 ## Arquivos
 
-- `public/sim.js`: regras, equilíbrio, rodadas, runas e mutações (a partir da rodada 101). Não usa relógio nem sorteio do navegador, então os dois jogadores calculam sempre o mesmo tabuleiro.
+- `public/sim.js`: regras, equilíbrio, rodadas, runas, mutações (a partir da rodada 101) e tamanho da rua. Não usa relógio nem sorteio do navegador, então os dois jogadores calculam sempre o mesmo tabuleiro.
 - `public/net.js`: partida em dupla. Quem cria a partida comanda o relógio e a ordem das ações.
 - `public/room.js`: conexão com o servidor, com reconexão automática.
 - `public/art.js`: desenhos. `public/main.js`: telas, toque e som.

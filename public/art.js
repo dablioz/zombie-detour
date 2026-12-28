@@ -68,23 +68,24 @@ const Art = (() => {
 
   // the street: V gives square size s, margins mx/my in squares, port = turned upright for tall screens
   function street(ctx, V, W, H) {
-    const { s, port } = V; g = ctx; let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    const { s, port, cols } = V, long = cols / 20; g = ctx; let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
     g.fillStyle = '#86ab4e'; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 260; i++) { g.fillStyle = i % 2 ? '#789d43' : '#96bb5b'; g.beginPath(); g.ellipse(rnd() * W, rnd() * H, s * .12, s * .05, 0, 0, T); g.fill(); }
-    const a = V.at(-.5, -.5), b = V.at(19.5, 8.5), x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y), k = s * .17;
+    for (let i = 0; i < 260 * long; i++) { g.fillStyle = i % 2 ? '#789d43' : '#96bb5b'; g.beginPath(); g.ellipse(rnd() * W, rnd() * H, s * .12, s * .05, 0, 0, T); g.fill(); }
+    const a = V.at(-.5, -.5), b = V.at(cols - .5, 8.5), x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y), k = s * .17;
     g.fillStyle = 'rgba(35,28,43,.3)'; g.fillRect(x - k, y - k + s * .14, w + 2 * k, h + 2 * k); g.fillStyle = '#d3ccc3'; g.fillRect(x - k, y - k, w + 2 * k, h + 2 * k);
-    g.strokeStyle = '#a79f98'; g.lineWidth = Math.max(1, s * .03); for (let i = 0; i <= (port ? 9 : 20); i += 2) { g.beginPath(); g.moveTo(x + i * s, y - k); g.lineTo(x + i * s, y); g.moveTo(x + i * s, y + h); g.lineTo(x + i * s, y + h + k); g.stroke(); } for (let i = 0; i <= (port ? 20 : 9); i += 2) { g.beginPath(); g.moveTo(x - k, y + i * s); g.lineTo(x, y + i * s); g.moveTo(x + w, y + i * s); g.lineTo(x + w + k, y + i * s); g.stroke(); }
+    g.strokeStyle = '#a79f98'; g.lineWidth = Math.max(1, s * .03); for (let i = 0; i <= (port ? 9 : cols); i += 2) { g.beginPath(); g.moveTo(x + i * s, y - k); g.lineTo(x + i * s, y); g.moveTo(x + i * s, y + h); g.lineTo(x + i * s, y + h + k); g.stroke(); } for (let i = 0; i <= (port ? cols : 9); i += 2) { g.beginPath(); g.moveTo(x - k, y + i * s); g.lineTo(x, y + i * s); g.moveTo(x + w, y + i * s); g.lineTo(x + w + k, y + i * s); g.stroke(); }
     g.fillStyle = '#6a6577'; g.fillRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-    for (let i = 0; i < 700; i++) { g.fillStyle = ['#5f5a6c', '#767184', '#625d70'][i % 3]; g.fillRect(x + rnd() * w, y + rnd() * h, s * .05, s * .04); }
-    for (const [c, q, m, n] of [[4.2, 1.6, 1.4, .7], [12.6, 6.6, 1.7, .8], [16.2, 2.1, 1.1, .6], [8.1, 7.1, .9, .5]]) { const p = V.at(c, q); g.fillStyle = '#5a5567'; g.beginPath(); g.ellipse(p.x, p.y, s * (port ? n : m), s * (port ? m : n), .2, 0, T); g.fill(); }
+    for (let i = 0; i < 700 * long; i++) { g.fillStyle = ['#5f5a6c', '#767184', '#625d70'][i % 3]; g.fillRect(x + rnd() * w, y + rnd() * h, s * .05, s * .04); }
+    const again = L => { const o = [...L]; for (const x of L) if (x[0] + 20 < cols - 1) o.push([x[0] + 20, ...x.slice(1)]); return o; };
+    for (const [c, q, m, n] of again([[4.2, 1.6, 1.4, .7], [12.6, 6.6, 1.7, .8], [16.2, 2.1, 1.1, .6], [8.1, 7.1, .9, .5]])) { const p = V.at(c, q); g.fillStyle = '#5a5567'; g.beginPath(); g.ellipse(p.x, p.y, s * (port ? n : m), s * (port ? m : n), .2, 0, T); g.fill(); }
     g.lineWidth = s * .035; g.strokeStyle = '#4f4a5c'; for (const L of [[[6, .2], [6.7, 1], [6.4, 1.7], [7.2, 2.3]], [[13.3, 8.4], [13, 7.6], [13.8, 7], [13.6, 6.3]], [[18.8, 5.6], [18, 6.1], [17.9, 7]]]) { g.beginPath(); L.forEach(([c, q], i) => { const p = V.at(c, q); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); }); g.stroke(); }
-    g.fillStyle = 'rgba(255,248,230,.5)'; for (let c = .2; c < 19; c += 1.6) { const p = V.at(c + .35, 4); port ? g.fillRect(p.x - s * .05, p.y - s * .4, s * .1, s * .8) : g.fillRect(p.x - s * .4, p.y - s * .05, s * .8, s * .1); }
+    g.fillStyle = 'rgba(255,248,230,.5)'; for (let c = .2; c < cols - 1; c += 1.6) { const p = V.at(c + .35, 4); port ? g.fillRect(p.x - s * .05, p.y - s * .4, s * .1, s * .8) : g.fillRect(p.x - s * .4, p.y - s * .05, s * .8, s * .1); }
     const mh = V.at(10, 1.5); el(mh.x, mh.y, s * .3, s * .27, '#565163', s * .04); el(mh.x, mh.y, s * .19, s * .17, null, s * .03);
     g.restore();
     const bush = (c, q, z) => { const p = V.at(c, q); g.save(); g.translate(p.x, p.y); g.scale(s * z / 100, s * z / 100); el(4, 16, 46, 12, 'rgba(35,28,43,.25)', 0); el(-20, 0, 24, 21, '#4f8a4b'); el(20, 2, 24, 20, '#4f8a4b'); el(0, -10, 28, 24, '#5f9e55'); el(-8, -18, 9, 6, '#83bd6c', 0); g.restore(); };
-    for (const [c, q, z] of port ? [[2, -.95, .5], [7.6, -.95, .6], [13, -.95, .5], [17.4, -.95, .6], [5, 8.98, .6], [10.4, 8.98, .5], [15.4, 8.98, .6]] : [[2.4, -.84, .55], [7, -.84, .45], [11.6, -.84, .6], [17, -.84, .5], [4, 8.98, .5], [9.4, 8.98, .6], [14.6, 8.98, .5], [18, 8.98, .55]]) bush(c, q, z);
+    for (const [c, q, z] of again(port ? [[2, -.95, .5], [7.6, -.95, .6], [13, -.95, .5], [17.4, -.95, .6], [5, 8.98, .6], [10.4, 8.98, .5], [15.4, 8.98, .6]] : [[2.4, -.84, .55], [7, -.84, .45], [11.6, -.84, .6], [17, -.84, .5], [4, 8.98, .5], [9.4, 8.98, .6], [14.6, 8.98, .5], [18, 8.98, .55]])) bush(c, q, z);
     // way in: a storm drain tunnel; way out: a front door
-    const A = V.at(-1.02, 4), B = V.at(20.02, 4);
+    const A = V.at(-1.02, 4), B = V.at(cols + .02, 4);
     g.save(); g.translate(A.x, A.y); g.scale(s / 100, s / 100); if (port) g.rotate(Math.PI / 2); path('M-52-78 L36-78 Q48-78 48-62 L48 62 Q48 78 36 78 L-52 78Z', '#a9a2ad'); path('M-52 40 L48 40 L48 62 Q48 78 36 78 L-52 78Z', 'rgba(35,28,43,.18)', 0); box(-52, -50, 100, 100, 6, '#231c2b', 0); g.fillStyle = '#ffc91f'; for (let i = 0; i < 6; i++) { path(`M${38} ${-76 + i * 27} L48 ${-76 + i * 27} L48 ${-64 + i * 27} L38 ${-56 + i * 27}Z`, i % 2 ? INK : '#ffc91f', 0); } for (const y of [-22, 14]) { el(-14, y, 5, 5, '#c9ff5e', 0); el(0, y, 5, 5, '#c9ff5e', 0); } g.restore();
     g.save(); g.translate(B.x, B.y); g.scale(s / 100, s / 100); if (port) g.rotate(Math.PI / 2); path('M52-96 L-34-96 Q-48-96-48-80 L-48 80 Q-48 96-34 96 L52 96Z', '#e8674f'); path('M52 52 L-48 52 L-48 80 Q-48 96-34 96 L52 96Z', 'rgba(35,28,43,.18)', 0); box(-48, -50, 100, 100, 6, '#ffe9a8'); box(-30, -40, 34, 80, 6, '#3c9d8f'); el(-4, 20, 4, 4, '#ffd34d', 3); path('M-13-8 C-24-20-32-6-13 8 C6-6-2-20-13-8Z', '#ff8d7c', 3); g.restore();
   }

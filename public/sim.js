@@ -2,8 +2,9 @@
 // Both players run this same code on the same list of commands, so both boards always match.
 // Positions are whole thousandths of a square; 30 ticks = 1 second.
 const Sim = (() => {
-  const COLS = 20, ROWS = 9, GATE = 4, TPS = 30, MAXLV = 8, COOP_HP = 2;
-  const EXIT = GATE * COLS + COLS - 1, ENTRY = GATE * COLS;
+  // the street is COLS long at first and GROW longer with each expansion. Squares are numbered row * WIDE + column
+  const COLS = 20, GROW = 10, GROWS = 2, WIDE = COLS + GROW * GROWS, ROWS = 9, GATE = 4, TPS = 30, MAXLV = 8, COOP_HP = 2;
+  const ENTRY = GATE * WIDE;
 
   // rng range, dmg per hit, cd ticks between hits, from = round it appears in the tray
   const TOWERS = [
@@ -70,7 +71,7 @@ const Sim = (() => {
   const upCost = (k, l) => TOWERS[k].up * (1 << (l - 1));
   // runes. Bargain: each level takes 10% off everything that player builds or upgrades, for good.
   // Fury: more damage for five rounds, for the whole street: +50% the first time, 10 points more with every use
-  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, furyMore: 10, trophy: 20 };
+  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, furyMore: 10, grow: [60000, 180000], trophy: 20 };
   const bargainCost = l => { let c = RUNE.bargain; for (let i = 0; i < l; i++) c *= RUNE.bargainUp; return Math.round(c / 5) * 5; };
   const furyCost = u => RUNE.fury * 2 ** Math.min(u, 40);
   const furyPct = u => RUNE.furyPct + RUNE.furyMore * Math.max(0, u - 1); // the bonus of use number u
@@ -80,29 +81,29 @@ const Sim = (() => {
 
   class Game {
     constructor(np = 1, seed = 1) {
-      this.s = { np, seed, t: 0, n: 0, ph: 0, tm: 5 * TPS, lives: 20, score: 0, cash: Array(np).fill(30), rb: Array(np).fill(0), fu: 0, ft: 0, tr: 0, id: 1, over: 0, tw: [], en: [], pr: [], q: [] };
+      this.s = { np, seed, t: 0, n: 0, ph: 0, tm: 5 * TPS, lives: 20, score: 0, cash: Array(np).fill(30), rb: Array(np).fill(0), fu: 0, ft: 0, tr: 0, xp: 0, xb: Array(np).fill(0), id: 1, over: 0, tw: [], en: [], pr: [], q: [] };
       this.ev = []; this.fresh();
     }
     // ph 0 = countdown before round 1, 1 = round running, 2 = short gap
     fresh() { // rebuild what follows from the state
-      this.grid = new Int32Array(COLS * ROWS);
-      for (const w of this.s.tw) this.grid[w.r * COLS + w.c] = w.i;
+      this.grid = new Int32Array(WIDE * ROWS);
+      for (const w of this.s.tw) this.grid[w.r * WIDE + w.c] = w.i;
       this.dist = this.flow(-1); this.mut();
     }
     mut() { this.mu = {}; for (const i of muts(this.s.seed, this.s.n)) this.mu[MUTS[i].key] = 1; }
     flow(block) { // walking distance to the exit; diagonals only where both sides are open
-      const d = new Int32Array(COLS * ROWS).fill(1e9), g = this.grid, open = i => !g[i] && i !== block;
+      const d = new Int32Array(WIDE * ROWS).fill(1e9), g = this.grid, C = this.cols, EXIT = GATE * WIDE + C - 1, open = i => !g[i] && i !== block;
       if (!open(EXIT)) return d;
       d[EXIT] = 0; let Q = [EXIT];
       while (Q.length) {
         const N = [];
         for (const i of Q) {
-          const c = i % COLS, r = (i - c) / COLS, b = d[i];
+          const c = i % WIDE, r = (i - c) / WIDE, b = d[i];
           for (let k = 0; k < 8; k++) {
             const dc = DC[k], dr = DR[k], x = c + dc, y = r + dr;
-            if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
-            const j = y * COLS + x; if (!open(j)) continue;
-            if (k > 3 && (!open(r * COLS + x) || !open(y * COLS + c))) continue;
+            if (x < 0 || y < 0 || x >= C || y >= ROWS) continue;
+            const j = y * WIDE + x; if (!open(j)) continue;
+            if (k > 3 && (!open(r * WIDE + x) || !open(y * WIDE + c))) continue;
             const v = b + (k > 3 ? 14 : 10); if (v < d[j]) { d[j] = v; N.push(j); }
           }
         }
@@ -111,16 +112,18 @@ const Sim = (() => {
       return d;
     }
     why(c, r) { // reason a square cannot be built on, or ''
-      if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return 'Off the road';
-      const i = r * COLS + c; if (this.grid[i]) return 'Already taken';
+      if (c < 0 || r < 0 || c >= this.cols || r >= ROWS) return 'Off the road';
+      const i = r * WIDE + c; if (this.grid[i]) return 'Already taken';
       for (const e of this.s.en) if (!FOES[e.k].air && ((e.c === c && e.r === r) || (Math.abs(e.x - c * 1000) < 800 && Math.abs(e.y - r * 1000) < 800))) return 'A zombie is standing there';
       const d = this.flow(i); if (d[ENTRY] >= 1e9) return 'That would block the road';
-      for (const e of this.s.en) if (!FOES[e.k].air && e.c >= 0 && e.c < COLS && d[e.r * COLS + e.c] >= 1e9) return 'That would trap a zombie';
+      for (const e of this.s.en) if (!FOES[e.k].air && e.c >= 0 && e.c < this.cols && d[e.r * WIDE + e.c] >= 1e9) return 'That would trap a zombie';
       return '';
     }
     tower(id) { return this.s.tw.find(w => w.i === id); }
     unlocked(k) { return this.s.n >= TOWERS[k].from; }
 
+    get cols() { return COLS + GROW * this.s.xp; }
+    grow() { return this.s.xp < GROWS ? RUNE.grow[this.s.xp] : 0; } // what each player pays for the next expansion, 0 = full size
     price(p, k) { return off(TOWERS[k].cost, this.s.rb[p] || 0); }
     upPrice(p, w) { return off(upCost(w.k, w.l), this.s.rb[p] || 0); }
     bargain(p) { return bargainCost(this.s.rb[p] || 0); }
@@ -128,16 +131,16 @@ const Sim = (() => {
     furyLeft() { const s = this.s; return Math.max(0, s.ft - s.n + (s.ph === 1 ? 1 : 0)); } // rounds, the running one included
     boost() { return (100 + RUNE.trophy * this.s.tr) * (this.furyLeft() ? 100 + furyPct(this.s.fu) : 100) / 100; } // damage in percent
 
-    // commands: b build, u upgrade, s sell, g give, d bargain rune, f fury rune, w start now, x a player left for good
+    // commands: b build, u upgrade, s sell, g give, d bargain rune, f fury rune, e expansion rune, w start now, x a player left for good
     apply(cmd) {
       const s = this.s, [op, p, a, b, c] = cmd; if (s.over) return false;
-      if (op === 'x') { if (s.np < 2) return false; const o = p; s.np = 1; s.cash = [s.cash[0] + s.cash[1]]; s.rb = [Math.max(...s.rb)]; for (const w of s.tw) w.o = 0; this.ev.push(['solo', o]); return true; }
+      if (op === 'x') { if (s.np < 2) return false; const o = p; s.np = 1; s.cash = [s.cash[0] + s.cash[1]]; s.rb = [Math.max(...s.rb)]; const paid = s.xb.some(x => x); s.xb = [0]; if (paid) this.expand(); for (const w of s.tw) w.o = 0; this.ev.push(['solo', o]); return true; }
       if (op === 'w') { if (s.ph === 1) return false; s.tm = 1; return true; }
       if (!(p >= 0 && p < s.np)) return false;
       if (op === 'b') {
         const T = TOWERS[a], m = T ? this.price(p, a) : 0; if (!T || !this.unlocked(a) || s.cash[p] < m || !Number.isInteger(b) || !Number.isInteger(c) || this.why(b, c)) return false;
         s.cash[p] -= m; const w = { i: s.id++, c: b, r: c, k: a, l: 1, o: p, cd: 0, fz: 0, sp: m };
-        s.tw.push(w); this.grid[c * COLS + b] = w.i; this.dist = this.flow(-1); this.ev.push(['build', b, c]); return true;
+        s.tw.push(w); this.grid[c * WIDE + b] = w.i; this.dist = this.flow(-1); this.ev.push(['build', b, c]); return true;
       }
       if (op === 'u') {
         const w = this.tower(a); if (!w || w.l >= MAXLV) return false; const m = this.upPrice(p, w); if (s.cash[p] < m) return false;
@@ -145,13 +148,18 @@ const Sim = (() => {
       }
       if (op === 's') {
         const w = this.tower(a); if (!w || w.o !== p) return false;
-        s.cash[p] += Math.floor(w.sp * 0.6); s.tw.splice(s.tw.indexOf(w), 1); this.grid[w.r * COLS + w.c] = 0; this.dist = this.flow(-1); this.ev.push(['sell', w.c, w.r]); return true;
+        s.cash[p] += Math.floor(w.sp * 0.6); s.tw.splice(s.tw.indexOf(w), 1); this.grid[w.r * WIDE + w.c] = 0; this.dist = this.flow(-1); this.ev.push(['sell', w.c, w.r]); return true;
       }
       if (op === 'd') { const m = this.bargain(p); if (s.cash[p] < m) return false; s.cash[p] -= m; s.rb[p]++; this.ev.push(['bargain', p, s.rb[p]]); return true; }
       if (op === 'f') { const m = this.fury(); if (s.cash[p] < m) return false; s.cash[p] -= m; s.fu++; s.ft = Math.max(s.ft, s.n) + RUNE.furyFor; this.ev.push(['fury', p]); return true; }
+      if (op === 'e') { // everyone in the game pays a share; the street grows when all have paid
+        const m = this.grow(); if (!m || s.xb[p] || s.cash[p] < m) return false; s.cash[p] -= m; s.xb[p] = 1;
+        if (s.xb.every(x => x)) this.expand(); else this.ev.push(['share', p]); return true;
+      }
       if (op === 'g') { if (s.np < 2 || !(a > 0) || !Number.isInteger(a) || s.cash[p] < a) return false; s.cash[p] -= a; s.cash[1 - p] += a; this.ev.push(['give', p, a]); return true; }
       return false;
     }
+    expand() { const s = this.s; s.xp++; s.xb = s.xb.map(() => 0); this.dist = this.flow(-1); this.ev.push(['grow', this.cols]); }
     begin() {
       const s = this.s; s.n++; s.ph = 1; this.mut();
       const gap = s.n < 19 ? 40 : Math.max(9, 26 - Math.floor(s.n / 4)), L = wave(s.seed, s.n).map(x => [x[0], this.mu.horde && x[0] !== M ? Math.ceil(x[1] * 1.33) : x[1]]);
@@ -181,18 +189,18 @@ const Sim = (() => {
       for (const e of s.en) {
         const f = FOES[e.k]; let v = f.v; if (this.mu.sprint && !f.air && e.k !== M) v *= 1.25; if (this.mu.regrow && !f.air && !e.bn && s.t % 30 === 0 && e.h > 0) e.h = Math.min(e.H, e.h + Math.ceil(e.H * 0.006)); if (e.sl) { e.sl--; v = v * (100 - e.sf) / 100; }
         if (e.bn) { e.bn--; if (e.bn % 6 === 0) this.hit(e, e.bd); if (e.h <= 0) continue; }
-        if (f.air) { e.x = Math.round(e.x + v); if (e.x >= COLS * 1000) e.out = 1; continue; }
+        if (f.air) { e.x = Math.round(e.x + v); if (e.x >= this.cols * 1000) e.out = 1; continue; }
         while (v > 0.5) {
           const dx = e.c * 1000 - e.x, dy = e.r * 1000 - e.y, d = Math.sqrt(dx * dx + dy * dy);
           if (d > v) { e.x = Math.round(e.x + dx * v / d); e.y = Math.round(e.y + dy * v / d); break; }
           e.x = e.c * 1000; e.y = e.r * 1000; v -= d;
-          if (e.c >= COLS) { e.out = 1; break; }
-          if (e.c === COLS - 1 && e.r === GATE) { e.c = COLS; continue; }
+          if (e.c >= this.cols) { e.out = 1; break; }
+          if (e.c === this.cols - 1 && e.r === GATE) { e.c = this.cols; continue; }
           let best = 1e9, bc = e.c, br = e.r;
           for (let k = 0; k < 8; k++) {
-            const x = e.c + DC[k], y = e.r + DR[k]; if (x < 0 || y < 0 || x >= COLS || y >= ROWS || this.grid[y * COLS + x]) continue;
-            if (k > 3 && (this.grid[e.r * COLS + x] || this.grid[y * COLS + e.c])) continue;
-            const q = this.dist[y * COLS + x] + (k > 3 ? 14 : 10); if (q < best) { best = q; bc = x; br = y; }
+            const x = e.c + DC[k], y = e.r + DR[k]; if (x < 0 || y < 0 || x >= this.cols || y >= ROWS || this.grid[y * WIDE + x]) continue;
+            if (k > 3 && (this.grid[e.r * WIDE + x] || this.grid[y * WIDE + e.c])) continue;
+            const q = this.dist[y * WIDE + x] + (k > 3 ? 14 : 10); if (q < best) { best = q; bc = x; br = y; }
           }
           if (best >= 1e9) break; e.c = bc; e.r = br;
         }
@@ -205,7 +213,7 @@ const Sim = (() => {
           if (p[5]) { for (const o of s.en) if (!FOES[o.k].air && this.seen(o) && near(o, p[2], p[3], p[5])) this.hit(o, p[4]); } else if (e) this.hit(e, p[4]); } }
       s.pr = s.pr.filter(p => p[0] > 0);
       // towers
-      for (const e of s.en) e.go = FOES[e.k].air ? (COLS * 1000 - e.x) / 100 : (e.c >= COLS || e.c < 0 ? 0 : this.dist[e.r * COLS + e.c]) + (Math.abs(e.x - e.c * 1000) + Math.abs(e.y - e.r * 1000)) / 100;
+      for (const e of s.en) e.go = FOES[e.k].air ? (this.cols * 1000 - e.x) / 100 : (e.c >= this.cols || e.c < 0 ? 0 : this.dist[e.r * WIDE + e.c]) + (Math.abs(e.x - e.c * 1000) + Math.abs(e.y - e.r * 1000)) / 100;
       for (const w of s.tw) {
         if (w.cd > 0) w.cd--; if (w.cd > 0 || w.fz || w.k === 2) continue;
         const T = TOWERS[w.k], q = range(w.k, w.l), wx = w.c * 1000, wy = w.r * 1000, D = Math.round(T.dmg * power(w.l) * ((this.mu.rubber && w.k === 6) || (this.mu.wet && (w.k === 5 || w.k === 7)) ? 0.5 : 1));
@@ -237,14 +245,14 @@ const Sim = (() => {
     }
     seen(e) { return e.k !== G || e.lit > 0; }
 
-    pack() { const s = this.s; return JSON.stringify([5, s.np, s.seed, s.t, s.n, s.ph, s.tm, s.lives, s.score, s.cash, s.id, s.over,
-      s.tw.map(w => [w.i, w.c, w.r, w.k, w.l, w.o, w.cd, w.fz, w.sp]), s.en.map(e => [e.i, e.k, e.x, e.y, e.c, e.r, e.h, e.H, e.sl, e.sf, e.bn, e.bd, e.lit, e.sh]), s.pr, s.q, s.rb, s.fu, s.ft, s.tr]); }
+    pack() { const s = this.s; return JSON.stringify([6, s.np, s.seed, s.t, s.n, s.ph, s.tm, s.lives, s.score, s.cash, s.id, s.over,
+      s.tw.map(w => [w.i, w.c, w.r, w.k, w.l, w.o, w.cd, w.fz, w.sp]), s.en.map(e => [e.i, e.k, e.x, e.y, e.c, e.r, e.h, e.H, e.sl, e.sf, e.bn, e.bd, e.lit, e.sh]), s.pr, s.q, s.rb, s.fu, s.ft, s.tr, s.xp, s.xb]); }
     static unpack(text) {
-      const a = JSON.parse(text); if (a[0] < 3 || a[0] > 5) throw new Error('old save'); const g = new Game(a[1], a[2]);
+      const a = JSON.parse(text); if (a[0] < 3 || a[0] > 6) throw new Error('old save'); const g = new Game(a[1], a[2]);
       const [, np, seed, t, n, ph, tm, lives, score, cash, id, over, tw, en, pr, q] = a;
       // saves from before the runes: no runes yet, and a trophy for every Mayor already met
-      const [rb, fu, ft, tr] = a[0] >= 4 ? a.slice(16) : [Array(np).fill(0), 0, 0, Math.floor((ph === 1 ? n - 1 : n) / 25)];
-      g.s = { np, seed, t, n, ph, tm, lives, score, cash, id, over, pr, q, rb, fu, ft, tr,
+      const [rb, fu, ft, tr, xp = 0, xb = Array(np).fill(0)] = a[0] >= 4 ? a.slice(16) : [Array(np).fill(0), 0, 0, Math.floor((ph === 1 ? n - 1 : n) / 25)];
+      g.s = { np, seed, t, n, ph, tm, lives, score, cash, id, over, pr, q, rb, fu, ft, tr, xp, xb,
         tw: tw.map(([i, c, r, k, l, o, cd, fz, sp]) => ({ i, c, r, k, l, o, cd, fz, sp })),
         en: en.map(([i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit, sh = 0]) => ({ i, k, x, y, c, r, h, H, sl, sf, bn, bd, lit, sh })) };
       g.fresh(); return g;
@@ -255,6 +263,6 @@ const Sim = (() => {
   const until = (seed, n, k, far) => { for (let i = 1; i <= far; i++) if (wave(seed, n + i).some(x => x[0] === k)) return i; return 0; };
   const DC = [1, 0, 0, -1, 1, 1, -1, -1], DR = [0, -1, 1, 0, -1, 1, -1, 1];
   const near = (e, x, y, q) => { const dx = e.x - x, dy = e.y - y; return dx * dx + dy * dy <= q * q; };
-  return { Game, TOWERS, FOES, COLS, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE, MUTS, muts, furyPct };
+  return { Game, TOWERS, FOES, COLS, WIDE, ROWS, GATE, TPS, MAXLV, HELP, wave, upCost, range, until, RUNE, MUTS, muts, furyPct };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
