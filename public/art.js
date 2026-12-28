@@ -89,5 +89,23 @@ const Art = (() => {
     g.save(); g.translate(A.x, A.y); g.scale(s / 100, s / 100); if (port) g.rotate(Math.PI / 2); path('M-52-78 L36-78 Q48-78 48-62 L48 62 Q48 78 36 78 L-52 78Z', '#a9a2ad'); path('M-52 40 L48 40 L48 62 Q48 78 36 78 L-52 78Z', 'rgba(35,28,43,.18)', 0); box(-52, -50, 100, 100, 6, '#231c2b', 0); g.fillStyle = '#ffc91f'; for (let i = 0; i < 6; i++) { path(`M${38} ${-76 + i * 27} L48 ${-76 + i * 27} L48 ${-64 + i * 27} L38 ${-56 + i * 27}Z`, i % 2 ? INK : '#ffc91f', 0); } for (const y of [-22, 14]) { el(-14, y, 5, 5, '#c9ff5e', 0); el(0, y, 5, 5, '#c9ff5e', 0); } g.restore();
     g.save(); g.translate(B.x, B.y); g.scale(s / 100, s / 100); if (port) g.rotate(Math.PI / 2); path('M52-96 L-34-96 Q-48-96-48-80 L-48 80 Q-48 96-34 96 L52 96Z', '#e8674f'); path('M52 52 L-48 52 L-48 80 Q-48 96-34 96 L52 96Z', 'rgba(35,28,43,.18)', 0); box(-48, -50, 100, 100, 6, '#ffe9a8'); box(-30, -40, 34, 80, 6, '#3c9d8f'); el(-4, 20, 4, 4, '#ffd34d', 3); path('M-13-8 C-24-20-32-6-13 8 C6-6-2-20-13-8Z', '#ff8d7c', 3); g.restore();
   }
-  return { foe, tower, street, OWN, INK, clear: () => cache.clear() };
+  // the whole street as one picture: d = { cols, towers, path, stats: [text], people: [[name, 0|1]], names: [gadget names], max }
+  function poster(d) {
+    const s = 60, W = (d.cols + 2) * s, top = 92, H = Math.round(11.1 * s), foot = 104, F = 'Overpass,"Trebuchet MS",sans-serif', c = document.createElement('canvas'); c.width = W; c.height = top + H + foot;
+    const x = c.getContext('2d'), st = document.createElement('canvas'); st.width = W; st.height = H; const q = st.getContext('2d');
+    const V = { s, port: false, cols: d.cols, at: (a, b) => ({ x: s * 1.5 + a * s, y: (H - 9 * s) / 2 + s * .62 + b * s }) };
+    street(q, V, W, H); q.fillStyle = 'rgba(255,201,31,.8)'; for (const [a, b] of d.path) { const p = V.at(a, b); q.beginPath(); q.arc(p.x, p.y, s * .07, 0, T); q.fill(); }
+    for (const w of [...d.towers].sort((a, b) => a.r - b.r)) { const p = V.at(w.c, w.r); tower(q, w.k, w.l, w.o, Math.PI, p.x, p.y, s, 1); }
+    q.textAlign = 'center'; q.textBaseline = 'middle'; q.font = `900 17px ${F}`; // levels go on top of everything
+    for (const w of d.towers) { const p = V.at(w.c, w.r), a = p.x + s * .34, b = p.y + s * .24; q.beginPath(); q.arc(a, b, 11.5, 0, T); q.fillStyle = w.l >= d.max ? '#ffc91f' : '#fff8e6'; q.fill(); q.lineWidth = 3; q.strokeStyle = INK; q.stroke(); q.fillStyle = INK; q.fillText(w.l, a, b + 1.5); }
+    x.fillStyle = '#ffc91f'; x.fillRect(0, 0, W, c.height); x.drawImage(st, 0, top); x.fillStyle = INK; x.fillRect(0, top - 4, W, 4); x.fillRect(0, top + H, W, 4);
+    x.textBaseline = 'middle'; x.textAlign = 'left'; x.font = `900 44px ${F}`; x.fillText('Zombie Detour', 28, 48); let X = 28 + x.measureText('Zombie Detour').width + 40;
+    let R = W - 28; x.textAlign = 'right'; for (const [n, o] of [...d.people].reverse()) { x.font = `800 22px ${F}`; x.fillStyle = INK; x.fillText(n, R, 49); R -= x.measureText(n).width + 16; x.beginPath(); x.arc(R, 46, 9, 0, T); x.fillStyle = OWN[o]; x.fill(); x.lineWidth = 3; x.strokeStyle = INK; x.stroke(); R -= 30; }
+    x.textAlign = 'left'; x.fillStyle = INK; const line = d.stats.join('     '); let z = 22; do x.font = `800 ${z}px ${F}`; while (x.measureText(line).width > R - X && --z > 11); x.fillText(line, X, 49);
+    const L = d.names.map((n, k) => [k, n, d.towers.filter(w => w.k === k).length]).filter(a => a[2]), u = Math.min(230, (W - 40) / Math.max(1, L.length)); x.textAlign = 'left';
+    L.forEach(([k, n, m], i) => { const a = 24 + i * u, b = top + H + 54; tower(x, k, 1, 0, 0, a + 26, b + 4, 52, 1); x.fillStyle = INK; x.font = `900 24px ${F}`; x.fillText('×' + m, a + 58, b - 9); x.font = `800 14px ${F}`; x.fillText(n, a + 58, b + 15, u - 64); });
+    if (!L.length) { x.fillStyle = INK; x.fillText('Nothing built yet', 28, top + H + 54); }
+    return c;
+  }
+  return { foe, tower, street, poster, OWN, INK, clear: () => cache.clear() };
 })();

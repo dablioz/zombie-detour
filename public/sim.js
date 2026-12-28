@@ -71,7 +71,7 @@ const Sim = (() => {
   const upCost = (k, l) => TOWERS[k].up * (1 << (l - 1));
   // runes. Bargain: each level takes 10% off everything that player builds or upgrades, for good.
   // Fury: more damage for five rounds, for the whole street: +50% the first time, 10 points more with every use
-  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, furyMore: 10, grow: [60000, 180000], trophy: 20 };
+  const RUNE = { bargain: 150, bargainUp: 1.7, fury: 20, furyFor: 5, furyPct: 50, furyMore: 10, grow: [100000, 500000], trophy: 20 };
   const bargainCost = l => { let c = RUNE.bargain; for (let i = 0; i < l; i++) c *= RUNE.bargainUp; return Math.round(c / 5) * 5; };
   const furyCost = u => RUNE.fury * 2 ** Math.min(u, 40);
   const furyPct = u => RUNE.furyPct + RUNE.furyMore * Math.max(0, u - 1); // the bonus of use number u

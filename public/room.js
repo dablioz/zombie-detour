@@ -30,3 +30,13 @@ const Room = (() => {
   }
   return { join };
 })();
+
+// saving a picture: the share sheet on phones, a normal download elsewhere
+const saveFile = (() => {
+  const f = async (name, blob) => {
+    const file = new File([blob], name, { type: blob.type });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+    const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return true;
+  };
+  f.ready = () => true; return f;
+})();

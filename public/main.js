@@ -181,6 +181,13 @@ function look(now) { // moves the camera, and shows an arrow with a head count w
 }
 new ResizeObserver(() => { if (!$('game').hidden) size(); if (!$('menu').hidden) scene(); }).observe(document.body); const ros = new ResizeObserver(() => { if (!$('game').hidden) size(); }); ros.observe($('stage'));
 const ring = (c, r, q, f, l) => { const p = V.at(c, r); cx.beginPath(); cx.arc(p.x, p.y, q / 1000 * V.s, 0, 7); cx.fillStyle = f; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = l; cx.stroke(); };
+function route() { // the squares walkers will take from the tunnel to the door
+  const L = [], end = GATE * WIDE + game.cols - 1; let i = GATE * WIDE;
+  while (i !== end && L.length < 360) { const c = i % WIDE, r = (i - c) / WIDE; L.push([c, r]); let b = 1e9, j = i;
+    for (const [dc, dr] of [[1, 0], [0, -1], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) { const x = c + dc, y = r + dr; if (x < 0 || y < 0 || x >= game.cols || y >= ROWS || game.grid[y * WIDE + x]) continue; if (dc && dr && (game.grid[r * WIDE + x] || game.grid[y * WIDE + c])) continue; const q = game.dist[y * WIDE + x] + (dc && dr ? 14 : 10); if (q < b) { b = q; j = y * WIDE + x; } }
+    if (j === i) break; i = j; }
+  return L;
+}
 function draw(now) {
   requestAnimationFrame(draw); if (!game || $('game').hidden || !bg) return; const s = game.s; if (V.cols !== game.cols) size(); const z = V.s; hud(); look(now);
   const seen = p => V.port ? p.y > -z * 2 && p.y < V.H + z * 2 : p.x > -z * 2 && p.x < V.W + z * 2;
@@ -188,7 +195,7 @@ function draw(now) {
   const cell = (c, r, f) => { const p = V.at(c, r); cx.fillStyle = f; cx.fillRect(p.x - z / 2, p.y - z / 2, z, z); };
   if (pick >= 0 && (hover || drag)) for (let c = 0; c < game.cols; c++) for (let r = 0; r < ROWS; r++) if ((c + r) % 2 && !game.grid[r * WIDE + c]) cell(c, r, 'rgba(255,248,230,.12)');
   // the way they will walk
-  if (pick >= 0 || s.ph !== 1) { let i = GATE * WIDE, n = 0; cx.fillStyle = 'rgba(255,201,31,.75)'; while (n++ < 360 && i !== GATE * WIDE + game.cols - 1) { const c = i % WIDE, r = (i - c) / WIDE, p = V.at(c, r), o = Math.floor(now / 160) % 3 === n % 3; cx.beginPath(); cx.arc(p.x, p.y, z * (o && !calm ? .1 : .065), 0, 7); cx.fill(); let b = 1e9, j = i; for (const [dc, dr] of [[1, 0], [0, -1], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1]]) { const x = c + dc, y = r + dr; if (x < 0 || y < 0 || x >= game.cols || y >= ROWS || game.grid[y * WIDE + x]) continue; if (dc && dr && (game.grid[r * WIDE + x] || game.grid[y * WIDE + c])) continue; const q = game.dist[y * WIDE + x] + (dc && dr ? 14 : 10); if (q < b) { b = q; j = y * WIDE + x; } } if (j === i) break; i = j; } }
+  if (pick >= 0 || s.ph !== 1) { cx.fillStyle = 'rgba(255,201,31,.75)'; route().forEach(([c, r], n) => { const p = V.at(c, r), o = Math.floor(now / 160) % 3 === (n + 1) % 3; cx.beginPath(); cx.arc(p.x, p.y, z * (o && !calm ? .1 : .065), 0, 7); cx.fill(); }); }
   const w = sel && game.tower(sel); if (w) ring(w.c, w.r, Sim.range(w.k, w.l), 'rgba(255,201,31,.2)', '#ffc91f');
   for (const l of s.tw) if (l.k === 2 && !l.fz) { const p = V.at(l.c, l.r), q = Sim.range(2, l.l) / 1000 * z, g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, q); g.addColorStop(0, 'rgba(255,240,160,.26)'); g.addColorStop(1, 'rgba(255,240,160,.05)'); cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, p.y, q, 0, 7); cx.fill(); }
   // things in front are drawn later
@@ -308,8 +315,20 @@ $('full').onclick = $('gfull').onclick = toggleFull; for (const e of ['fullscree
 
 // ---------- dialogs
 const p = t => { const e = document.createElement('p'); e.textContent = t; return e; };
-function box(title, body, buttons) { $('oh').textContent = title; $('ob').replaceChildren(...[].concat(body)); $('or').replaceChildren(...buttons.map(([t, fn, go]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; if (go) b.className = 'go'; return b; })); $('over').hidden = false; $('or').firstChild?.focus(); }
-function pauseBox() { if (mode === 'solo') paused = true; hud(true); box('Paused', p(party ? `Either of you can resume. Party code: ${party.code}` : 'Your game saves at the start of every round.'), [['Resume', () => meta('P', false), 1], [mute ? 'Turn sound on' : 'Turn sound off', () => { mute = !mute; store.set('mute', mute); pauseBox(); }], ['Main menu', quit]]); }
+function box(title, body, buttons) { $('over').classList.remove('wide'); $('oh').textContent = title; $('ob').replaceChildren(...[].concat(body)); $('or').replaceChildren(...buttons.map(([t, fn, go]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; if (go) b.className = 'go'; return b; })); $('over').hidden = false; $('or').firstChild?.focus(); }
+function pauseBox() { if (mode === 'solo') paused = true; hud(true); box('Paused', p(party ? `Either of you can resume. Party code: ${party.code}` : 'Your game saves at the start of every round.'), [['Resume', () => meta('P', false), 1], [mute ? 'Turn sound on' : 'Turn sound off', () => { mute = !mute; store.set('mute', mute); pauseBox(); }], ['Export layout', exportBox], ['Main menu', quit]]); }
+// the whole street as a picture, however long it is
+function exportBox() {
+  const g = game, s = g.s, path = route(), two = s.np > 1, name = `zombie-detour-round-${s.n}.png`;
+  const c = Art.poster({ cols: g.cols, towers: s.tw, path, max: MAXLV, names: TOWERS.map(t => t.name), stats: [`Round ${s.n}`, `Lives ${s.lives}`, `Score ${s.score.toLocaleString('en-US')}`, `Path ${path.length} squares`], people: two ? [[me === 0 ? party?.name || 'You' : names[0], 0], [me === 1 ? party?.name || 'You' : names[1], 1]] : [] });
+  c.toBlob(blob => {
+    if (!blob || game !== g) return; const url = URL.createObjectURL(blob), wrap = document.createElement('div'), img = new Image(), note = 'The numbers are gadget levels, gold means fully upgraded.', can = saveFile.ready(), msg = p(can ? note : 'Press and hold the picture, or right-click it, to save it. ' + note);
+    wrap.className = 'shot'; wrap.tabIndex = 0; img.src = url; img.alt = `The street in round ${s.n} with ${s.tw.length} gadgets`; wrap.append(img);
+    const back = () => { URL.revokeObjectURL(url); $('over').classList.remove('wide'); pauseBox(); };
+    box('Your layout', [wrap, msg], [...(can ? [['Save picture', async () => { msg.textContent = 'Saving…'; try { msg.textContent = await saveFile(name, blob) ? 'Picture saved.' : 'Not saved.'; } catch { msg.textContent = 'This browser could not save it. Press and hold the picture, or right-click it, to save it yourself.'; } }, 1]] : []), ['Back', back]]);
+    $('over').classList.add('wide'); img.onload = () => { if (wrap.scrollWidth > wrap.clientWidth + 4) msg.textContent = 'Slide the picture sideways to see all of it. ' + msg.textContent; };
+  }, 'image/png');
+}
 function help() { const u = document.createElement('ul'); for (const t of ['Zombies leave the tunnel and take the shortest open way to your front door. Every gadget blocks its square, so build walls and make them walk further. You can never close the street completely.', 'Tap a gadget, then tap squares to build. You can also drag it onto the street. Tap one you built to upgrade or sell it.', 'Ghosts need a floodlight. Pigeons ignore the maze and need bottle racks, or a laser cannon later on. Frostbites freeze gadgets beside them. The Mayor shows up every 25 rounds.', 'Each zombie that gets in costs a life. You have 20. Every Mayor you beat makes all gadgets hit 20% harder for good.', 'Runes: a bargain rune takes 10% off your prices for good, and you can keep buying levels. A fury rune gives the whole street more damage for 5 rounds: 50% the first time and 10 points more with every use. It starts cheap and doubles in price each time.', 'An expansion rune makes the street 10 columns longer, up to twice. Look along it with the arrows at the edge, by dragging the street, or with the mouse wheel. The number on an arrow counts the zombies over there.', 'From round 101 zombies mutate: every 25 rounds a new mutation arrives and changes what works best. The Runes panel tells you which ones are active.', 'With a friend: you each have your own money and bargain runes and both get full pay for every zombie, whoever hits it. Zombies have twice the health. Lives are shared, and you can give each other money.', 'Keys: 1 to 9 pick, arrows and Enter build, U upgrade, X sell, F speed, R runes, P pause, [ and ] look along a longer street.']) { const l = document.createElement('li'); l.textContent = t; u.append(l); } box('How to play', u, [['Got it', () => $('over').hidden = true, 1]]); }
 function finish() {
   if (ended) return; ended = true; const s = game.s, k = s.np > 1 ? 'party' : 'solo', rec = s.score > (best[k]?.score || 0); if (rec) { best[k] = { score: s.score, n: s.n }; store.set('best', best); } if (mode !== 'guest') store.set('save', null);
