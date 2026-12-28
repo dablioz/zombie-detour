@@ -1,0 +1,10 @@
+{
+  "name": "zombie-detour",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Co-op tower defense for the browser. Your gadgets are the maze.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "dev": "node dev.js", "test": "node --test" },
+  "dependencies": { "ioredis": "^5.4.1", "ws": "^8.18.0" }
+}

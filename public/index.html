@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Zombie Detour</title>
+<meta name="description" content="Co-op tower defense for the browser. Your gadgets are the maze.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffc91f"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Zombie Detour">
+<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<meta property="og:title" content="Zombie Detour"><meta property="og:description" content="Defend the street with a friend."><meta property="og:image" content="icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--y:#ffc91f;--ink:#231c2b;--cream:#fff8e6;--red:#d93a2b;--p1:#ff6b2c;--p2:#2aa7e1}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--y);color:var(--ink);font:600 16px/1.45 Overpass,"Trebuchet MS",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;border:3px solid var(--ink);border-radius:10px;background:var(--cream);padding:6px 16px;font-weight:800}
+button:hover{background:#fff}button.go{background:var(--ink);color:var(--y)}button.go:hover{background:#3b3148}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:4px solid var(--p2);outline-offset:2px}
+[hidden]{display:none!important}.view{position:absolute;inset:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#menu{display:flex;flex-direction:column;overflow:auto}
+#menu .top{flex:1 0 auto;width:100%;max-width:1040px;margin:auto;padding:20px max(20px,4vw) 18px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px 48px;align-items:center}
+#menu h1{font-size:clamp(44px,8.4vw,92px);line-height:.88;margin:0 0 12px;font-weight:900;letter-spacing:-.03em}#menu p{margin:0;max-width:36ch;font-size:17px}
+#acts{display:grid;gap:10px}#acts label{font-size:14px;font-weight:800}input{width:100%;height:46px;border:3px solid var(--ink);border-radius:10px;background:var(--cream);padding:4px 12px;font-size:17px;font-weight:800;-webkit-user-select:text;user-select:text}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}#join{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}#code{text-transform:uppercase;letter-spacing:.18em}
+.err{min-height:22px;font-size:15px;font-weight:800;color:#9c1b10}#scene{display:block;width:100%;height:clamp(170px,36vh,340px);flex:none}
+@media(max-width:620px){#menu .top{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:44px}#menu h1{font-size:60px}}
+</style>
+<div id="menu" class="view">
+    <div class="top">
+    <div><h1>Zombie Detour</h1><p>Your gadgets are the maze. Build them across the street and make the dead take the long way round.</p></div>
+    <div id="acts">
+      <div><label for="nick">Your name</label><input id="nick" maxlength="14" autocomplete="off" placeholder="Player"></div>
+      <button id="resume" class="go" hidden>Continue</button>
+      <div class="two"><button id="solo" class="go">Play solo</button><button id="host" class="go">Create a party</button></div>
+      <form id="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code" placeholder="CODE"><button>Join a friend</button></form>
+      <div class="two"><button id="how">How to play</button><button id="mute" aria-pressed="false">Sound on</button></div>
+      <button id="full">Full screen</button>
+      <div class="err" id="err" role="alert"></div>
+    </div>
+  </div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+</div>
+
+<style>
+#lobby{display:grid;place-items:center;padding:20px;overflow:auto}.sign{width:min(520px,100%);background:var(--cream);border:5px solid var(--ink);border-radius:22px;padding:24px;text-align:center;display:grid;gap:14px}
+.sign h2{margin:0;font-size:30px;line-height:1.05;font-weight:900}#big{font-size:clamp(60px,17vw,104px);font-weight:900;letter-spacing:.12em;padding-left:.12em;line-height:1;background:var(--y);border:4px solid var(--ink);border-radius:14px;padding-block:18px 8px}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.seats div{border:3px solid var(--ink);border-radius:12px;padding:10px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;background:var(--p1);text-shadow:0 1px 0 #0006}.seats div+div{background:#1783b8}.seats .empty{background:none!important;color:var(--ink);border-style:dashed;text-shadow:none}
+.sign p{margin:0;font-size:15.5px}.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+</style>
+<div id="lobby" class="view" hidden><div class="sign">
+  <h2 id="ltitle">Party code</h2><div id="big"></div>
+  <div class="seats"><div id="s0"></div><div id="s1" class="empty"></div></div>
+  <p id="lmsg" aria-live="polite"></p>
+  <div class="row"><button id="lstart" class="go">Start the game</button><button id="lcopy">Send invite</button><button id="lback">Leave</button></div>
+</div></div>
+
+<style>
+#game{display:flex;flex-direction:column;background:var(--ink)}
+#hud{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 10px;background:var(--y)}#hud .n{font-size:20px;font-weight:900;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:3px}#hud small{font-size:13px;font-weight:800;margin-right:4px}
+.purse{border:3px solid var(--ink);border-radius:10px;padding:7px 10px 3px;color:#fff;background:#d64f14;font-size:20px;font-weight:900;line-height:1;display:flex;gap:8px;align-items:center;font-variant-numeric:tabular-nums}.purse span{font-size:13px;max-width:9ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.purse.b{background:#1577a8}
+#hud button{min-height:38px;padding:4px 11px;font-size:15px}#gfull{display:grid;place-items:center}#pause,#brune{position:relative;display:inline-flex;align-items:center;gap:6px}.pl,.held .pa{display:none}.held .pl{display:inline}#brune.fury{background:#d64f14;color:#fff}#lit{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--ink);color:var(--y);font:800 13px/22px Overpass,sans-serif;text-align:center}
+#soon{position:absolute;left:6px;top:6px;font-size:13px;line-height:1.25;font-weight:800;pointer-events:none;color:var(--ink);white-space:pre-line}#soon:not(:empty){background:rgba(255,248,230,.88);border-radius:8px;padding:4px 7px 2px}
+#runes{position:absolute;left:0;right:0;bottom:0;z-index:3;background:var(--y);border-top:4px solid var(--ink);padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.rune{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--cream);border:3px solid var(--ink);border-radius:12px;padding:10px 12px}.rune svg{width:58px;height:58px}.rune h3{margin:0;font-size:18px;line-height:1.1;font-weight:900}.rune p{margin:3px 0 0;font-size:14px;line-height:1.3}#rsum{grid-column:1/-1;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:15px;font-weight:800}.out,.big .in{display:none}.big .out{display:inline}
+/* where the browser refuses full screen (iPhone), the bars slim down and the street takes the room */
+.slim #hud{flex-wrap:nowrap;gap:5px;padding:2px 6px;overflow-x:auto}.slim #hud>*{flex:none}.slim #hud #sp{flex:1}.slim #hud small,.slim .score,.slim .purse span{display:none}.slim #hl::before{content:"\2665\00a0";color:var(--red)}.slim #hud .n:first-child::before{content:"R\00a0"}.slim #hud button{min-height:36px;padding:2px 8px}.slim .purse{padding:5px 7px 1px}#sp{flex:1}
+#stage{flex:1;position:relative;overflow:hidden;background:#86ab4e}#board{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer}
+#note{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:92%;background:var(--ink);color:var(--cream);border-radius:10px;padding:8px 14px 5px;font-weight:800;text-align:center;pointer-events:none;transition:opacity .25s}#note:empty{opacity:0}@media(max-width:620px),(max-height:480px){#note{width:max-content;font-size:14px;line-height:1.25;padding:6px 10px 4px;top:4px}}
+#tray{background:var(--y);padding:8px 10px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;min-height:104px}
+#tray button{position:relative;display:grid;justify-items:center;align-content:end;padding:2px 2px 4px;min-height:86px;line-height:1.05;font-size:13px;touch-action:none;overflow:hidden}#tray canvas{width:52px;height:48px;pointer-events:none}#tray b{font-size:16px;font-weight:900;line-height:1.1}
+#tray button.on{background:var(--ink);color:var(--y)}#tray button.poor canvas,#tray button.lock canvas{filter:grayscale(1);opacity:.45}#tray button.poor b{color:#a32a1d}#tray button.on.poor b{color:#ff9c8c}
+#info{position:absolute;left:0;right:0;bottom:0;z-index:2;background:var(--y);padding:10px 14px;min-height:104px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}#info div{flex:1 1 220px}#info h3{margin:0;font-size:20px;line-height:1.1;font-weight:900}#info p{margin:2px 0 0;font-size:14.5px;line-height:1.35}
+@media(max-width:620px){#tray{gap:4px;padding:6px;min-height:72px}#tray button{min-height:60px;padding:0 0 3px;border-width:2px}#tray canvas{width:38px;height:35px}#tray span{display:none}#tray b{font-size:14px}#hud{gap:5px 8px;padding:5px 8px}#hud .n,.purse{font-size:17px}#hud button{padding:4px 9px;font-size:14px}#pause span,#brune span{display:none}#hud #sp{flex:1 1 0}.purse{padding:6px 7px 2px;gap:5px}.purse span{max-width:6ch}#next b{display:none}#runes{padding:8px;gap:8px}.rune{grid-template-columns:38px minmax(0,1fr);padding:8px;align-content:space-between}.rune svg{width:38px;height:38px}.rune div{display:contents}.rune h3{font-size:16px}.rune p{grid-column:1/-1;font-size:13.5px}.rune button{grid-column:1/-1}.score{display:none}}
+@media(max-height:560px){#tray,#info{min-height:0}#tray button{min-height:52px}#tray span{display:none}#tray canvas{height:32px;width:36px}}
+#over{position:absolute;inset:0;background:rgba(35,28,43,.62);display:grid;place-items:center;padding:16px;z-index:5;overflow:auto}#over .sign{text-align:left;max-height:100%;overflow:auto}#over ul{margin:0;padding-left:20px;font-size:15.5px;display:grid;gap:6px}#over .row{justify-content:flex-start}#over dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}#over dt{font-size:14px}#over dd{margin:0;font-size:34px;font-weight:900;line-height:1}
+.slim #tray{min-height:0;padding:3px 5px}.slim #tray button{min-height:48px}.slim #tray canvas{width:32px;height:27px}.slim #tray span{display:none}.slim #tray b{font-size:13px}.slim #hud .n,.slim .purse{font-size:16px}.slim #pause span,.slim #brune span{display:none}.slim #hud{overflow:visible}
+</style>
+<div id="game" class="view" hidden>
+  <div id="hud">
+    <span class="n"><small>Round</small><span id="hr">0</span></span><span class="n" id="hl"><small>Lives</small><span id="hv">20</span></span><span class="n score"><small>Score</small><span id="hs">0</span></span>
+    <span id="sp"></span>
+    <span class="purse" id="m0"><span id="n0">You</span><i id="c0" style="font-style:normal">$30</i></span><span class="purse b" id="m1"><span id="n1"></span><i id="c1" style="font-style:normal">$30</i></span>
+    <button id="give" title="Send your friend $10">Give $10</button><button id="next">Start<b> now</b></button><button id="speed" aria-label="Game speed">×1</button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path class="pa" d="M5 3h5v18H5zM14 3h5v18h-5z"/><path class="pl" d="M6 3l15 9-15 9z"/></svg><span>Pause</span></button><button id="brune" aria-expanded="false" aria-label="Runes"><svg viewBox="0 0 50 50" width="22" height="22" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#b9b2c4" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M19 37V13l13 7-13 7 13 10" fill="none" stroke="#231c2b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Runes</span><i id="lit" hidden></i></button><button id="gfull" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="in" d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/><path class="out" d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6"/></svg></button>
+  </div>
+  <div id="stage"><canvas id="board" tabindex="0" aria-label="Street. Arrow keys move, Enter builds, 1 to 8 pick a gadget."></canvas><div id="soon" aria-live="off"></div><div id="note" role="status"></div></div>
+  <div id="tray"></div>
+  <div id="info" hidden><div><h3 id="ih"></h3><p id="ip"></p></div><button id="iup" class="go">Upgrade</button><button id="isell">Sell</button><button id="iclose">Close</button></div>
+  <div id="runes" hidden>
+    <div class="rune"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#7fc4b4" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M13 25 L25 13 L37 13 L37 25 L25 37Z" fill="#fff8e6" stroke="#231c2b" stroke-width="3.5" stroke-linejoin="round"/><circle cx="31.500" cy="18.500" r="2.600" fill="#231c2b"/></svg><div><h3 id="r1h">Bargain rune</h3><p id="r1p"></p></div><button id="r1b" class="go"></button></div>
+    <div class="rune"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#f08a5d" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M25 9 C28 17 37 20 36 30 C35 38 30 41 25 41 C19 41 14 37 14 30 C14 25 17 23 18 18 C21 20 22 22 22 25 C25 21 26 16 25 9Z" fill="#ffd34d" stroke="#231c2b" stroke-width="3.500" stroke-linejoin="round"/></svg><div><h3>Fury rune</h3><p id="r2p"></p></div><button id="r2b" class="go"></button></div>
+    <div id="rsum"><span id="rs"></span><button id="rclose">Close</button></div>
+  </div>
+</div>
+<div id="over" hidden><div class="sign" role="dialog" aria-modal="true" aria-labelledby="oh"><h2 id="oh"></h2><div id="ob"></div><div class="row" id="or"></div></div></div>
+
+<script src="sim.js"></script><script src="room.js"></script><script src="art.js"></script><script src="net.js"></script><script src="main.js"></script>
+</body></html>

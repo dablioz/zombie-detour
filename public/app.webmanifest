@@ -1,0 +1,1 @@
+{ "name": "Zombie Detour", "short_name": "Zombie Detour", "start_url": "./", "display": "fullscreen", "background_color": "#ffc91f", "theme_color": "#ffc91f", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
