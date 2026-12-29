@@ -5,7 +5,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('zd-' + k)
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let game = null, mode = 'solo', me = 0, party = null, names = ['You', ''], speed = 1, paused = false, waiting = false;
 let pick = -1, sel = 0, hover = null, drag = null, acc = 0, fx = [], aim = new Map(), noteT = 0, savedRound = -1, hashes = {}, pending = [], best = store.get('best') || {}, ended = false, joinTimer = 0, resumeSnap = null, shake = 0;
-const show = v => { for (const i of ['menu', 'lobby', 'game']) $(i).hidden = i !== v; $('over').hidden = true; if (v === 'game') { size(); $('board').focus({ preventScroll: true }); } if (v === 'menu') menu(); };
+const show = v => { for (const i of ['menu', 'lobby', 'game']) $(i).hidden = i !== v; $('over').hidden = true; if (v === 'game') { size(); $('board').focus({ preventScroll: true }); } if (v === 'menu') { leaveFull(); menu(); } };
 const note = (t, ms = 3800) => { $('note').textContent = t; noteT = performance.now() + ms; };
 
 // ---------- sound: a few short synth blips, only after a click
@@ -19,7 +19,7 @@ addEventListener('pointerdown', () => { try { ac = ac || new AudioContext(); if 
 function menu() {
   const sv = store.get('save'); let r = 0; try { r = sv ? JSON.parse(sv.snap)[4] : 0; } catch {}
   $('resume').hidden = !r; if (r) $('resume').textContent = sv.m === 'party' ? `Reopen party ${sv.code}, round ${r}` : `Continue solo, round ${r}`;
-  $('mute').textContent = mute ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', mute); $('err').textContent = ''; scene();
+  $('mute').classList.toggle('off', mute); $('mute').title = mute ? 'Turn sound on' : 'Turn sound off'; $('mute').setAttribute('aria-label', $('mute').title); $('err').textContent = ''; scene();
 }
 function scene() {
   const c = $('scene'), w = c.clientWidth, h = c.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (!w) return; c.width = w * d; c.height = h * d; const x = c.getContext('2d'); x.scale(d, d);
@@ -306,16 +306,21 @@ addEventListener('keydown', e => {
 
 // ---------- full screen. Android and computers fill the display; iPhones refuse, so there the bars shrink instead
 const root = document.documentElement, isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-function fullLabel() { const on = isFull() || root.classList.contains('slim'); root.classList.toggle('big', on); $('full').textContent = on ? 'Exit full screen' : 'Full screen'; $('gfull').title = $('full').textContent; $('gfull').setAttribute('aria-label', $('full').textContent); }
+function fullLabel() { const on = isFull() || root.classList.contains('slim'); root.classList.toggle('big', on); $('gfull').title = on ? 'Exit full screen' : 'Full screen'; $('gfull').setAttribute('aria-label', $('gfull').title); }
+function leaveFull() { // the menu is never full screen
+  root.classList.remove('slim'); if (isFull()) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch {}
+  fullLabel();
+}
 async function toggleFull() {
   try {
     if (isFull()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     else if (root.classList.contains('slim')) root.classList.remove('slim');
     else { const ask = root.requestFullscreen || root.webkitRequestFullscreen; if (!ask) throw 0; await ask.call(root, { navigationUI: 'hide' }); }
-  } catch { root.classList.add('slim'); const t = 'This browser does not allow full screen, so the street got bigger instead.'; if ($('game').hidden) $('err').textContent = t; else note(t, 5000); }
+  } catch { root.classList.add('slim'); note('This browser does not allow full screen, so the street got bigger instead.', 5000); }
+  if ($('game').hidden) leaveFull(); // went back to the menu while the browser was still switching
   fullLabel();
 }
-$('full').onclick = $('gfull').onclick = toggleFull; for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, fullLabel);
+$('gfull').onclick = toggleFull; for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, fullLabel);
 
 // ---------- dialogs
 const p = t => { const e = document.createElement('p'); e.textContent = t; return e; };

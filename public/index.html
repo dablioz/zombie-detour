@@ -25,18 +25,21 @@ button:focus-visible,input:focus-visible,canvas:focus-visible{outline:4px solid 
 #acts{display:grid;gap:10px}#acts label{font-size:14px;font-weight:800}input{width:100%;height:46px;border:3px solid var(--ink);border-radius:10px;background:var(--cream);padding:4px 12px;font-size:17px;font-weight:800;-webkit-user-select:text;user-select:text}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}#join{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}#code{text-transform:uppercase;letter-spacing:.18em}
 .err{min-height:22px;font-size:15px;font-weight:800;color:#9c1b10}#scene{display:block;width:100%;height:clamp(170px,36vh,340px);flex:none}
-@media(max-width:620px){#menu .top{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:44px}#menu h1{font-size:60px}}
+@media(max-width:620px){#menu .top{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:58px}#menu h1{font-size:60px}}
+@media(min-width:621px) and (max-width:1240px){#menu .top{padding-top:60px}}
+#mute{width:46px;height:46px;padding:0;display:grid;place-items:center;border-radius:50%}.son,.off .soff{display:inline}.soff,.off .son{display:none}
+.tools{position:absolute;top:8px;right:12px;z-index:3}
 </style>
 <div id="menu" class="view">
-    <div class="top">
+  <div class="tools"><button id="mute"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="son" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12"/><path class="soff" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div>
+  <div class="top">
     <div><h1>Zombie Detour</h1><p>Your gadgets are the maze. Build them across the street and make the dead take the long way round.</p></div>
     <div id="acts">
       <div><label for="nick">Your name</label><input id="nick" maxlength="14" autocomplete="off" placeholder="Player"></div>
       <button id="resume" class="go" hidden>Continue</button>
       <div class="two"><button id="solo" class="go">Play solo</button><button id="host" class="go">Create a party</button></div>
       <form id="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code" placeholder="CODE"><button>Join a friend</button></form>
-      <div class="two"><button id="how">How to play</button><button id="mute" aria-pressed="false">Sound on</button></div>
-      <button id="full">Full screen</button>
+      <button id="how">How to play</button>
       <div class="err" id="err" role="alert"></div>
     </div>
   </div>
@@ -90,7 +93,7 @@ button:focus-visible,input:focus-visible,canvas:focus-visible{outline:4px solid 
   <div id="tray"></div>
   <div id="info" hidden><div><h3 id="ih"></h3><p id="ip"></p></div><button id="iup" class="go">Upgrade</button><button id="isell">Sell</button><button id="iclose">Close</button></div>
   <div id="runes" hidden>
-    <div class="rune"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#7fc4b4" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M13 25 L25 13 L37 13 L37 25 L25 37Z" fill="#fff8e6" stroke="#231c2b" stroke-width="3.5" stroke-linejoin="round"/><circle cx="31.500" cy="18.500" r="2.600" fill="#231c2b"/></svg><div><h3 id="r1h">Bargain rune</h3><p id="r1p"></p></div><button id="r1b" class="go"></button></div>
+    <div class="rune"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#7fc4b4" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M13 25 L25 13 L37 13 L37 25 L25 37Z" fill="#fff8e6" stroke="#231c2b" stroke-width="3.5" stroke-linejoin="round"/><circle cx="31.500" cy="18.5" r="2.600" fill="#231c2b"/></svg><div><h3 id="r1h">Bargain rune</h3><p id="r1p"></p></div><button id="r1b" class="go"></button></div>
     <div class="rune"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#f08a5d" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M25 9 C28 17 37 20 36 30 C35 38 30 41 25 41 C19 41 14 37 14 30 C14 25 17 23 18 18 C21 20 22 22 22 25 C25 21 26 16 25 9Z" fill="#ffd34d" stroke="#231c2b" stroke-width="3.500" stroke-linejoin="round"/></svg><div><h3>Fury rune</h3><p id="r2p"></p></div><button id="r2b" class="go"></button></div>
     <div class="rune" id="rune3"><svg viewBox="0 0 50 50" aria-hidden="true"><path d="M17 5 L36 3 L46 14 L45 36 L35 46 L13 45 L4 33 L6 15Z" fill="#a99be0" stroke="#231c2b" stroke-width="4" stroke-linejoin="round"/><path d="M11 25H39M18 17l-8 8 8 8M32 17l8 8-8 8" fill="none" stroke="#231c2b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h3>Expansion rune</h3><p id="r3p"></p></div><button id="r3b" class="go"></button></div>
     <div id="muts" hidden></div>
